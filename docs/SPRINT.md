@@ -69,6 +69,7 @@ Sprint 1 DoD：
 2. **版本单一真源**：`moon.mod` → `shared/version.mbt`（生成物，禁止手改）→ `CHANGELOG.md` 的 `[版本]`，由 `sync-version.ps1 -Check` 三方对齐校验。
 3. **成果库**：`scripts/store_artifacts.py` 等把报告/模型/门禁/日志写进 `data/gui_probe.db`，并注册为 DBX 连接 `gui-probe store`，DBX MCP 查询实测可用；`release-ready` 每次自动把覆盖率/报告/wire 一起入库。
 4. **桥接缝**（0.1.2–0.1.4）：`core/bridge.mbt` 17 操作 + `core/fake.mbt` 假桥/假时钟 + `core/replay.mbt` 录制与回放，覆盖率 27.4% → 61.1%，阈值 55；第 7 门禁 `check-bridge.ps1` 守住「不许绕过缝」；`replay-accept` 要求回放 wire 与真实运行逐字节相同。设计见 `docs/FAKE_BRIDGE.md`。
+5. **远程 CI/CD**（0.1.6–0.1.7）：`ci` 在 windows-latest 上跑静态门禁 + 单测 + 覆盖率（`-SkipReplay -NoStore`，桌面项留在真机），首次失败定位到 `cli/moon.pkg` 写死本机盘符导致 `LNK1181`，改为构建时生成后 **CI #2 通过（2m01s）**；`release` 在 tag 上自动发版（v0.1.6 / v0.1.7 两次成功）；`pages` 代码已就绪，卡在仓库未启用 Pages（`Resource not accessible by integration`），需在 Settings 把 Source 选为 GitHub Actions。
 
 覆盖率基线（`moon test --enable-coverage --target native --no-parallelize` 之后 `moon coverage report -f summary`）：
 

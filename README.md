@@ -161,8 +161,16 @@ scripts\release-ready.ps1 -SkipReplay -NoStore   # 无桌面环境的 CI 用：�
 | `.github/workflows/release.yml` | push tag `v*.*.*` | 从 CHANGELOG 抽该版本段落当 Release 正文，附 `data/store-snapshot.json` | 不重复跑测试（CI 已在 master 验过） |
 
 质量看板：<https://walkzzz.github.io/gui_probe/>（门禁矩阵 + 最近运行 + 证据清单）。
-首次启用需要在仓库 Settings → Pages 里把 Source 选成 **GitHub Actions**（用 `gh api` 也能开：
-`gh api -X POST repos/walkzzz/gui_probe/pages -f build_type=workflow`）。
+
+**Pages 必须先手工启用一次**：Settings → Pages → Build and deployment → Source 选
+**GitHub Actions**。`configure-pages` 用 `GITHUB_TOKEN` 建站点会被拒
+（`Resource not accessible by integration`，建 Pages site 需要仓库 admin，token 拿不到），
+所以工作流里虽然有 `enablement: true`，仍然过不去这一步；启用后再点 Re-run 即可。
+命令行的等价操作（需要先 `gh auth login`）：
+
+```powershell
+gh api -X POST repos/walkzzz/gui_probe/pages -f build_type=workflow
+```
 
 本地预览看板（不需要网络）：
 
