@@ -21,6 +21,7 @@
 #   scripts/release-ready.ps1 -WithDesktop    # + desktop-accept（面板 UI 真点，桌面专用）
 #   scripts/release-ready.ps1 -WithMcp        # + mcp-accept（stdio 一轮：采集→定位→动作→diff）
 #   scripts/release-ready.ps1 -WithMcpHttp    # + mcp-http-accept（HTTP 一轮 + 鉴权/Origin/session 反向）
+#   scripts/release-ready.ps1 -WithSoak       # + soak（后端 12 循环的 RSS/句柄采样）
 #   scripts/release-ready.ps1 -WithForms      # + compare-forms（CLI/桌面/MCP 三形态一致）
 #   scripts/release-ready.ps1 -SkipCoverage   # fast path while iterating
 #   scripts/release-ready.ps1 -SkipSite        # skip the dashboard's browser tests
@@ -33,6 +34,7 @@ param(
   [switch]$WithDesktop,
   [switch]$WithMcp,
   [switch]$WithMcpHttp,
+  [switch]$WithSoak,
   [switch]$WithForms,
   [switch]$SkipCoverage,
   [switch]$SkipSite,
@@ -124,6 +126,11 @@ if ($WithMcp) {
 # MCP 的 HTTP 传输：一轮 + 401/403/404 反向用例
 if ($WithMcpHttp) {
   Invoke-Gate "mcp-http" "scripts/mcp-http-accept.ps1" @()
+}
+
+# P8：常驻后端的 RSS/句柄短档采样（8 小时档见 docs/SOAK.md）
+if ($WithSoak) {
+  Invoke-Gate "soak" "scripts/soak.ps1" @("-Cycles", "12")
 }
 
 # P9：同一场景三形态，归一化后的 diff 三元组必须一致
