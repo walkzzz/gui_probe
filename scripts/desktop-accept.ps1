@@ -15,7 +15,23 @@ $exe = "$root\_build\native\debug\build\cli\cli.exe"
 $bridge = "$root\native\uia_bridge\target\debug"
 $logs = "$root\logs"
 $audit = "$logs\desktop-audit.jsonl"
-$port = 7419
+# 端口不写死：Windows 动态端口保留区变化会让 listen 直接 EACCES。
+function Find-FreePort([int]$from, [int]$to) {
+  for ($p = $from; $p -le $to; $p++) {
+    try {
+      $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $p)
+      $l.Start()
+      $l.Stop()
+      return $p
+    } catch { }
+  }
+  return 0
+}
+$port = Find-FreePort 7410 7435
+if ($port -eq 0) {
+  Write-Output "GATE_FAIL desktop: no free port in 7410-7435"
+  exit 1
+}
 $token = "gate-test-token"
 $base = "http://127.0.0.1:$port"
 

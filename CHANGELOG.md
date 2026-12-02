@@ -9,6 +9,37 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.18] - 2026-12-02
+
+P7 收全：MCP 补上 Streamable HTTP 传输，两种传输共用同一套工具层。
+
+### 新增
+
+- `mcp/core.mjs`：工具定义 + 会话（pid/采集序号）+ 调用编排，stdio 与 HTTP 共用；
+  `mcp/server.mjs` 变薄，只做 stdio 分帧。
+- `mcp/http.mjs`：Streamable HTTP，`POST /mcp` 一条进一条出；`initialize` 发 `Mcp-Session-Id`，
+  通知回 202，`DELETE /mcp` 结束会话，`GET /mcp` 405（不推送 SSE），batch 400。
+  安全沿用桌面后端：只绑 127.0.0.1、`x-gp-token`（或 Bearer）、带 Origin 必须同源；
+  审计写 `logs/mcp-http-audit.jsonl`。
+- `mcp/http-smoke.mjs` + `scripts/mcp-http-accept.ps1`（`-WithMcpHttp`）：一轮工具调用，
+  外加无 token 401 / 坏 Origin 403 / 无 session 404 / DELETE 204 四个反向用例。
+- `docs/MCP.md` 改写：两种传输、HTTP 的"明确不做"、审计与冒烟。
+
+### 真机结果
+
+HTTP 一轮：`gp_launch nodes=37`、`gp_capture nodes=37`、`gp_locate hits=1`、
+`uia_act_and_diff diff nodes=37->36 added=2 removed=3 changed=2`；会话 DELETE 204。
+
+### 修复
+
+- 门禁脚本写死端口（7419 / 7421）会在 Windows 动态端口保留区变化时 `listen EACCES`；
+  `desktop-accept`、`compare-forms` 改成先真绑一次选空闲端口，`http-smoke` 用系统分配（`port=0`）。
+
+### 边界
+
+- HTTP 不做服务端推送的 SSE 长连接，也不收 batch；依赖这两点的客户端接不上；
+- 两种传输都不接受任意 exe 路径、不做坐标点击。
+
 ## [0.1.17] - 2026-12-02
 
 P7 的 stdio MCP 与 P9 的三形态一致落地：MCP 能跑完一轮，且和 CLI/桌面给出同一个 diff。

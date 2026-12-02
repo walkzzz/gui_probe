@@ -166,11 +166,12 @@ Sprint 4 风险：
 | 安全边界 | 不接受任意 exe 路径；不做坐标点击；30s 超时 | 完成 |
 | 冒烟 | `mcp/smoke.mjs` 完整一轮，末行 `MCP_SMOKE_PASS` | 完成 |
 | P9 归一化 | 三形态同场景 diff 三元组一致 | 完成（`+2/-3/~2`） |
-| Streamable HTTP | 复用桌面后端的 Token/Origin/审计 | 未开始 |
+| Streamable HTTP | 复用桌面后端的 Token/Origin/审计 | 完成（POST 回 JSON；不推送 SSE、不收 batch） |
 
 Sprint 5 风险：
 
 - MCP over stdio 的 message framing 各客户端有差异；当前按"一行一条 JSON"实现，接别人客户端前先在 smoke 里验；
+- HTTP 传输没实现服务端推送与 batch，客户端若依赖 SSE 长连接会连不上；
 - `uia_act_and_diff` 的动作只有写文本与点 automation_id，不含坐标点击与拖拽，别拿它当通用 RPA；
 - 三形态一致只覆盖一个场景，扩大场景集之前不能宣称"全量一致"。
 

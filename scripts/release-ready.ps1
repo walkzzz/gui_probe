@@ -20,6 +20,7 @@
 #   scripts/release-ready.ps1 -WithCover      # + cover-accept（标注基线覆盖率 ≥80%，桌面专用）
 #   scripts/release-ready.ps1 -WithDesktop    # + desktop-accept（面板 UI 真点，桌面专用）
 #   scripts/release-ready.ps1 -WithMcp        # + mcp-accept（stdio 一轮：采集→定位→动作→diff）
+#   scripts/release-ready.ps1 -WithMcpHttp    # + mcp-http-accept（HTTP 一轮 + 鉴权/Origin/session 反向）
 #   scripts/release-ready.ps1 -WithForms      # + compare-forms（CLI/桌面/MCP 三形态一致）
 #   scripts/release-ready.ps1 -SkipCoverage   # fast path while iterating
 #   scripts/release-ready.ps1 -SkipSite        # skip the dashboard's browser tests
@@ -31,6 +32,7 @@ param(
   [switch]$WithCover,
   [switch]$WithDesktop,
   [switch]$WithMcp,
+  [switch]$WithMcpHttp,
   [switch]$WithForms,
   [switch]$SkipCoverage,
   [switch]$SkipSite,
@@ -117,6 +119,11 @@ if ($WithDesktop) {
 # MCP：必须真走一轮 initialize → capture → locate → act_and_diff
 if ($WithMcp) {
   Invoke-Gate "mcp" "scripts/mcp-accept.ps1" @()
+}
+
+# MCP 的 HTTP 传输：一轮 + 401/403/404 反向用例
+if ($WithMcpHttp) {
+  Invoke-Gate "mcp-http" "scripts/mcp-http-accept.ps1" @()
 }
 
 # P9：同一场景三形态，归一化后的 diff 三元组必须一致

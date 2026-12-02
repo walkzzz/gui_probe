@@ -11,7 +11,24 @@ Set-Location $root
 
 $exe = "$root\_build\native\debug\build\cli\cli.exe"
 $case = "$root\cases\p9_forms.txt"
-$port = 7421
+# 端口不能写死：Windows 的动态端口保留区会变，写死会偶发 EACCES（listen 被系统拒绝）。
+# 先真绑一次看能不能用，能绑才拿来起桌面后端。
+function Find-FreePort([int]$from, [int]$to) {
+  for ($p = $from; $p -le $to; $p++) {
+    try {
+      $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $p)
+      $l.Start()
+      $l.Stop()
+      return $p
+    } catch { }
+  }
+  return 0
+}
+$port = Find-FreePort 7421 7440
+if ($port -eq 0) {
+  Write-Output "GATE_FAIL forms: no free port in 7421-7440"
+  exit 1
+}
 $token = "p9-forms-token"
 $base = "http://127.0.0.1:$port"
 

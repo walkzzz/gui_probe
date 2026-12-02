@@ -15,7 +15,7 @@
 | P4 | 快照与差异 | 快照归一化（删 stats/重编号 ref/相对路径/浮点 2 位/键排序）+ `act_and_diff` 原子动作 | 同一动作前后快照 diff 稳定；不可判定的动作标 `uncertain` 而非重放 | 未开始 |
 | P5 | 生成器 | 从模型生成用例骨架；覆盖率按 `tests/samples/notepad_screens.md` 分母计算 | 标注基线覆盖率 ≥ 80%（排除 external） | 完成：骨架可生成/可跑通；标注基线 22/22 命中（100%），门禁 -WithCover；口径边界见 `docs/COVER.md`（内容断言未自动执行） |
 | P6 | 桌面端 | `frontend`：窗口树视图、采集按钮、diff 视图；`backend` 以本地 API 暴露（Token/Origin 校验 + 审计） | 能在面板里点开记事本、采集、看 diff | 完成：Node 瘦后端 + 静态面板，Token/Origin/审计齐；Playwright 真点五步通过；见 `docs/DESKTOP.md` |
-| P7 | MCP | `mcp`：stdio 优先 + Streamable HTTP；`uia_act_and_diff` 等复合 tool；只允许指向编译产物 exe | MCP 客户端能完成"采集→定位→动作→diff"一轮 | 部分完成：stdio + 6 个 tool（含复合 `uia_act_and_diff`）已跑通一轮；**Streamable HTTP 未做**；见 `docs/MCP.md` |
+| P7 | MCP | `mcp`：stdio 优先 + Streamable HTTP；`uia_act_and_diff` 等复合 tool；只允许指向编译产物 exe | MCP 客户端能完成"采集→定位→动作→diff"一轮 | 完成：stdio 与 Streamable HTTP 两种传输各跑通一轮；6 个 tool；HTTP 只做 POST 回 JSON（不推送 SSE、不收 batch）；见 `docs/MCP.md` |
 | P8 | 加固 | 危险控件状态感知、`wait.mbt` 收敛裸 sleep、lint 规则、GPU/DPI 缩放、长时稳定性 | 8 小时连续跑不掉句柄、内存增长 < 5% | 未开始 |
 | P9 | 多形态一致 | 桌面端 / CLI / MCP 三形态跑同一用例集，归一化后结果一致 | `scripts/compare-forms.ps1` 三项全绿 | 完成：三形态 `+2/-3/~2` 一致；见 `docs/FORMS.md` |
 | P10 | 发布 | 版本化、安装包、文档站、示例用例库 | 新机器按 README 三条命令跑通 doctor | 未开始 |

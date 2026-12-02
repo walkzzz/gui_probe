@@ -141,6 +141,7 @@ scripts\release-ready.ps1 -WithGen     # 再加 gen-accept：生成的骨架必�
 scripts\release-ready.ps1 -WithCover   # 再加 cover-accept：标注基线覆盖率 ≥80%
 scripts\release-ready.ps1 -WithDesktop # 再加 desktop-accept：面板 UI 真点 + 后端鉴权/审计
 scripts\release-ready.ps1 -WithMcp     # 再加 mcp-accept：stdio 一轮（采集→定位→动作→diff）
+scripts\release-ready.ps1 -WithMcpHttp # 再加 mcp-http-accept：HTTP 一轮 + 鉴权/Origin/session 反向
 scripts\release-ready.ps1 -WithForms   # 再加 compare-forms：CLI/桌面/MCP 三形态一致
 scripts\release-ready.ps1 -SkipCoverage
 scripts\release-ready.ps1 -SkipSite             # 跳过页面测试（没有 node 的机器）
