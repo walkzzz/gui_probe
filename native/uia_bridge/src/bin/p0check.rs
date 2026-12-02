@@ -199,14 +199,19 @@ fn main() {
         },
     );
 
-    // 7. 写值并读回
+    // 7. 写值并读回。标题是异步更新的（实测会滞后一次采集），这里轮询等它稳定。
     let mut ok7 = false;
     let mut detail7 = String::new();
     if edit >= 0 {
         let sr = uia_bridge::gp_set_value(edit, cs("hello p0").as_ptr());
         let back = take(uia_bridge::gp_get_prop(edit, 9));
-        let title = take(uia_bridge::gp_get_prop(wref, 1));
-        ok7 = sr == 0 && back == "hello p0";
+        let mut title = take(uia_bridge::gp_get_prop(wref, 1));
+        let deadline = Instant::now() + Duration::from_millis(1500);
+        while !title.contains("hello p0") && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(100));
+            title = take(uia_bridge::gp_get_prop(wref, 1));
+        }
+        ok7 = sr == 0 && back == "hello p0" && title.contains("hello p0");
         detail7 = format!("set_ret={sr}, readback={back:?}, title={title:?}");
     } else {
         detail7 = "跳过：未找到 Edit".into();
