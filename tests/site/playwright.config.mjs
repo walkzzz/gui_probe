@@ -8,7 +8,6 @@ const PY = process.env.PYTHON || (process.platform === "win32" ? "python" : "pyt
 // 而不是"页面长这样所以断言长这样"。
 export default defineConfig({
   testDir: ".",
-  globalSetup: "./global-setup.mjs",
   timeout: 30_000,
   expect: { timeout: 5_000 },
   fullyParallel: false,
@@ -20,7 +19,7 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   webServer: {
-    command: `${PY} -m http.server 8788 --bind 127.0.0.1 --directory ../../site`,
+    command: `node serve.mjs`,
     url: "http://127.0.0.1:8788/index.html",
     reuseExistingServer: true,
     timeout: 20_000,

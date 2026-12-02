@@ -194,8 +194,9 @@ npx playwright install chromium       # 首次（本机已有缓存的会跳过�
 npm test                              # 8 条用例，约 4 秒
 ```
 
-- `globalSetup` 先跑 `scripts/build_site.py` 重建页面，测的是当前快照渲染出的 HTML，不是旧产物；
-  静态服务由 `webServer` 起（`python -m http.server`，Windows 用 `python`，CI 用 `python3`）。
+- `serve.mjs` 先跑 `scripts/build_site.py` 重建页面、再起静态服务（`python -m http.server`，
+  Windows 用 `python`，CI 用 `python3`）。构建放在服务启动之前，是因为 Playwright 先等 webServer
+  就绪、后跑 globalSetup —— 反过来写在干净 checkout 上会先 404 到超时。
 - 断言覆盖：标题/版本、4 个 KPI 数值、门禁矩阵的每一格（含老 run 独有门禁在最新列的 `·`）、
   运行记录行数与首行、证据清单、页脚 5 个链接的 href、390px 窄屏无横向滚动且 KPI 变 2 列。
 - 全页截图落在 `tests/site/test-results/**/dashboard-full.png`；HTML 报告在
