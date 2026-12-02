@@ -156,7 +156,9 @@ pub fn run_case(
     }
     // 即使动作失败也走一遍等稳：界面可能已经动了一半，报告要能看出"动到哪"
     let (waited_ms, polls, timed_out) = if step.act is Act::Wait(ms) {
-      let sub = { timeout_ms: ms, interval_ms: 100, stable_n: 2, clock: WaitClock::real() }
+      // `wait N` 的语义是"至少等 N，再等稳"，不是"总共只给 N"：
+      // 短等待（50ms）配上 100ms 轮询永远凑不出两次一致，会被误判成不确定。
+      let sub = { timeout_ms: ms + 800, interval_ms: 100, stable_n: 2, clock: WaitClock::real() }
       settle_after(session, sub)
     } else {
       settle_after(session, opts)

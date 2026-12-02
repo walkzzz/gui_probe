@@ -11,6 +11,7 @@ fn usage() -> Unit {
   println("  tree     采集当前记事本窗口的树并打印前若干行")
   println("  explore  收敛后采集并输出可比对模型（参数：输出文件路径）")
   println("  case     跑用例文件（参数：用例路径 [报告路径]）")
+  println("  gen      从真实快照生成用例骨架（参数：输出路径 [snapshot.json]）")
   println("  version  打印版本（来自 moon.mod，单一真源）")
   println("  help     本帮助")
 }
@@ -381,6 +382,65 @@ fn cmd_case(case_path : String, report_path : String) -> Unit {
   session.release(session.root_ref())
 }
 
+
+///|
+/// gen：起一页干净记事本 → 采快照 → 生成用例骨架。
+/// 骨架里的每个可交互节点都配了断言，覆盖率直接可算；生成后可用 `case` 自证可执行。
+fn cmd_gen(out_path : String, snap_path : String) -> Unit {
+  let cfg = @shared.SessionConfig::default()
+  let session = match @core.Session::open(cfg) {
+    Ok(s) => s
+    Err(e) => {
+      println("open 失败: \{e}")
+      return
+    }
+  }
+  let pid = match session.launch(notepad_exe(), "[]", "") {
+    Ok(p) => p
+    Err(e) => {
+      println("launch 失败: \{e}")
+      return
+    }
+  }
+  match session.bind(pid, cfg.bind_timeout_ms) {
+    Ok(_) => ()
+    Err(e) => {
+      println("bind 失败: \{e}")
+      return
+    }
+  }
+  // 生成前先等稳：拿到的必须是停下来的界面，否则骨架里会混进过渡态节点
+  let settle_out = @core.settle(fn() {
+    match session.snapshot(6, true) {
+      Ok(s) => @core.model_wire(s)
+      Err(_) => ""
+    }
+  }, @core.WaitOpts::fast())
+  if settle_out.timed_out {
+    println("警告: 生成前等稳超时（\{settle_out.waited_ms}ms），骨架可能含过渡态")
+  }
+  match session.snapshot(6, true) {
+    Ok(snap) => {
+      let (stats, text) = @core.generate_case(snap, "记事本结构骨架（自动生成）")
+      let ok = @core.write_text_file(out_path, text)
+      println("骨架写入 \{out_path}：\{if ok { "OK" } else { "FAIL" }}")
+      println(stats.wire())
+      if !snap_path.is_empty() {
+        let raw_ok = @core.write_text_file(snap_path, @core.model_wire(snap))
+        println("快照写入 \{snap_path}：\{if raw_ok { "OK" } else { "FAIL" }}")
+      }
+      // 自检：生成的文件必须能被本项目的解析器读回
+      match @core.parse_case(text) {
+        Ok(c) => println("自检: 解析通过，steps=\{c.step_count()}")
+        Err(e) => println("自检失败: \{e}")
+      }
+    }
+    Err(e) => println("采快照失败: \{e}")
+  }
+  ignore(session.close_element(session.root_ref()))
+  session.release(session.root_ref())
+}
+
 ///|
 fn main {
   let argv = @env.args()
@@ -422,6 +482,18 @@ fn main {
         "draft/replay.txt"
       }
       cmd_replay(argv[2], out)
+    }
+    "gen" => {
+      if argv.length() < 3 {
+        println("用法: cli gen <out.txt> [snapshot.json]")
+        return
+      }
+      let snap_path = if argv.length() > 3 {
+        argv[3]
+      } else {
+        ""
+      }
+      cmd_gen(argv[2], snap_path)
     }
     "case" => {
       if argv.length() < 3 {

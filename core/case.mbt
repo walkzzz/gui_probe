@@ -70,22 +70,29 @@ pub fn Case::step_count(self : Case) -> Int {
 // ---- 解析用的小工具 ----
 
 ///|
+/// 按空白切词，双引号内的空白属于词本身。引号本身不进 token。
+/// 不能用 `split("\"")` 再分段：`name="文本编辑器"` 会被切成 `name=` + 名字，
+/// key 的值就丢了（这个坑真踩过）。
 fn tokenize(line : String) -> Array[String] {
   let out : Array[String] = []
-  let parts = line.split("\"").to_array()
-  let mut i = 0
-  while i < parts.length() {
-    if i % 2 == 1 {
-      out.push(parts[i].to_owned())
-    } else {
-      for t in parts[i].split(" ") {
-        let s = t.to_owned().trim().to_owned()
-        if !s.is_empty() {
-          out.push(s)
-        }
-      }
+  let cur = StringBuilder()
+  let mut in_quote = false
+  for ch in line {
+    if ch == '"' {
+      in_quote = !in_quote
+      continue
     }
-    i = i + 1
+    if !in_quote && (ch == ' ' || ch == '\t') {
+      if !cur.to_string().is_empty() {
+        out.push(cur.to_string())
+        cur.reset()
+      }
+      continue
+    }
+    cur.write_char(ch)
+  }
+  if !cur.to_string().is_empty() {
+    out.push(cur.to_string())
   }
   out
 }

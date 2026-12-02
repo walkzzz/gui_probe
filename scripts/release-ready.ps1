@@ -16,12 +16,14 @@
 #   scripts/release-ready.ps1                 # gates 1-6c (incl. bridge + site + replay)
 #   scripts/release-ready.ps1 -WithE2E        # + p0-accept + compare-models
 #   scripts/release-ready.ps1 -WithCase       # + case-accept (真开记事本，桌面专用)
+#   scripts/release-ready.ps1 -WithGen        # + gen-accept（生成骨架并跑通，桌面专用）
 #   scripts/release-ready.ps1 -SkipCoverage   # fast path while iterating
 #   scripts/release-ready.ps1 -SkipSite        # skip the dashboard's browser tests
 #   scripts/release-ready.ps1 -SkipReplay -SkipSite -NoStore   # headless CI (no desktop/browser/db)
 param(
   [switch]$WithE2E,
   [switch]$WithCase,
+  [switch]$WithGen,
   [switch]$SkipCoverage,
   [switch]$SkipSite,
   [switch]$SkipReplay,
@@ -87,6 +89,11 @@ if ($WithE2E) {
 # 需要真实桌面（会开记事本），所以默认不跑，CI 也不跑，用 -WithCase 显式开启。
 if ($WithCase) {
   Invoke-Gate "case" "scripts/case-accept.ps1" @()
+}
+
+# 生成器门禁：骨架必须"可解析 + 可执行"——生成出来跑不通的用例只是文本。
+if ($WithGen) {
+  Invoke-Gate "gen" "scripts/gen-accept.ps1" @()
 }
 
 Write-Output ""
