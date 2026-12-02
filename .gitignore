@@ -1,0 +1,25 @@
+# MoonBit
+_build/
+.mooncakes/
+.moonagent/
+pkg.generated.mbti
+target/
+
+# Rust
+native/**/target/
+**/*.dll
+**/*.lib
+**/*.exp
+**/*.obj
+**/*.pdb
+
+# 临时产物
+draft/
+*.log
+*.tmp
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,14 @@
+import {
+  "forgui/gui-probe/core" @core,
+  "forgui/gui-probe/shared" @shared,
+  "moonbitlang/core/env",
+}
+pkgtype(kind: "executable")
+supported_targets = "native"
+options(
+  link: {
+    "native": {
+      "cc-link-flags": "/LIBPATH:C:/forGUI/gui-probe/native/uia_bridge/target/debug uia_bridge.dll.lib",
+    },
+  },
+)

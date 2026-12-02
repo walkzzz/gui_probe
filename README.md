@@ -1,0 +1,92 @@
+# gui-probe
+
+Windows GUI 自动化测试平台。**MoonBit 负责编排与门面，Rust 负责 UIA**，两者之间只有一层平铺的 C ABI。
+
+当前阶段：P0 已跑通（骨架 + 桥 + 记事本闭环），P1 门面初版可用。记事本是唯一的基准 SUT。
+
+## 已验证的事实（2026-12-02，本机实测）
+
+| 项 | 结果 |
+| --- | --- |
+| Rust 桥 P0 验收 | `p0check.exe` **11/11 通过**，报告见 `tests/golden/p0-report.json` |
+| MoonBit 全链路 | `cli.exe doctor` **9/9 通过**（COM → 启动 → 绑定 → 采集 → 定位 → 写值 → 关闭 → 句柄归零） |
+| 记事本窗口 | 类名 `Notepad`，标题 `无标题 - Notepad`，深 6 层可采到 **36** 个节点 |
+| 文本输入面 | `control_type=Document`、`class_name=RichEditD2DPT`，带 `Value` pattern —— **不是经典 Edit** |
+| 写值 | `gp_set_value` 直接生效，标题随即变为 `*<内容> - Notepad`（`*` 是脏标记） |
+| 进程 | 一次启动出两个进程，有窗口的 owner pid ≠ 启动返回的 launcher pid，必须分两步 `launch` / `bind` |
+| 草稿恢复 | WinUI3 记事本会恢复上次未保存的标签页，标题可能一开局就是脏的 —— 断言不要依赖"空文档" |
+
+## 目录
+
+```
+gui-probe/
+├── moon.mod              MoonBit 模块根（preferred_target = native）
+├── shared/               纯数据契约：SessionConfig / ExploreConfig / Locator / Prop / Rect
+├── core/                 UIA 门面：extern 声明 + uia_stub.c + Session / Snapshot / LocatorChain
+├── cli/                  moon 原生可执行包（doctor、tree 子命令）
+├── mcp/                  （占位）MCP 服务器，P7
+├── backend/ frontend/    （占位）桌面端外壳与面板，P6
+├── native/uia_bridge/    Rust UIA 桥（C ABI 导出 + p0check 验收程序）
+├── scripts/              构建与验收脚本
+├── tests/                samples（标注基线）、golden（验收产物）、fixtures、lint
+├── docs/                 ROADMAP、SPRINT
+└── draft/                临时产物（不入库）
+```
+
+## 构建
+
+MoonBit 的原生后端在 Windows 上要求 MSVC 工具链（`cl.exe` + Windows SDK），而 `cl` 通常不在 PATH 里。所以构建必须先进 vcvars 环境，这一步由脚本包好：
+
+```powershell
+# Rust 桥 + MoonBit CLI 一起构建，并把 DLL 放到 exe 旁边
+scripts\moon-build.ps1
+
+# 只跑 Rust 侧 P0 验收
+scripts\p0-accept.ps1
+
+# 跑 MoonBit 侧全链路自检
+scripts\doctor.ps1
+```
+
+手工构建的等价命令：
+
+```powershell
+cargo build --manifest-path native\uia_bridge\Cargo.toml
+cmd /c "call ""C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat"" >nul && moon build --target native"
+Copy-Item native\uia_bridge\target\debug\uia_bridge.dll _build\native\debug\build\cli\ -Force
+```
+
+链接 `uia_bridge.dll` 靠 `cli/moon.pkg` 里的 `cc-link-flags`：
+
+```
+options(
+  link: {
+    "native": {
+      "cc-link-flags": "/LIBPATH:C:/forGUI/gui-probe/native/uia_bridge/target/debug uia_bridge.dll.lib",
+    },
+  },
+)
+```
+
+注意路径用正斜杠（`moon.pkg` 的字符串里反斜杠会被当转义）。
+
+## FFI 约定
+
+- 桥导出平铺 C 函数，返回字符串一律 `*mut c_char`，读完必须 `gp_free_string`。
+- **入参**只读不释放（Rust 侧不 free），因此 MoonBit 传 `Bytes` 时由 `core/uia_stub.c` 复制成 C 串并在调用后释放副本；**出参**由 stub 拷进 `moonbit_make_bytes` 后立刻归还 Rust 侧内存。上层永远只拿到受 GC 管理的 `Bytes`。
+- 句柄是 `i32`：低 20 位槽下标 + 高 11 位 generation，两者必须同时匹配，否则 `E_STALE`。
+- `gp_tree` 的节点只带**模型 id**（`e0/e1/...`），不带活句柄；要动作时用 `gp_find` 拿真句柄，避免一次采集往句柄表塞几千个槽。
+
+## 踩过的坑（写代码前先看一眼）
+
+1. MoonBit **不支持 `/* */` 块注释**，只能用 `//`。
+2. 跨包构造枚举需要 `pub(all) enum`，否则报 `Cannot create values of the read-only type`。
+3. `Int` 与 `Int32` 在本工具链里是同一层类型，**没有 `to_int32()`**；需要显式转换时写 `Int32(x)`。
+4. 包名 `Ref` 会和内置 `Ref[T]` 撞车，句柄类型定名 `ElemRef`。
+5. MoonBit 原生包必须是 `pkgtype(kind: "executable")` 才能写 `fn main`。
+6. `extern "C" fn` 的 `Bytes` 参数要加 `#borrow(...)`，否则报 `unannotated_ffi`。
+7. `@utf8.decode` 带 raise，包一层 `catch` 才算干净。
+
+## 下一步
+
+见 `docs/ROADMAP.md`（P0–P10）与 `docs/SPRINT.md`（Sprint 0–2 的任务、DoD 与风险）。

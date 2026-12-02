@@ -1,0 +1,83 @@
+# gui-probe Sprint 计划
+
+节奏：1 周 = 1 Sprint，每周五出可运行的增量并留一份验收记录。
+
+## Sprint 0（已完成，2026-12-02）
+
+目标：把"能不能用"这件事一次性证伪。结论：可用。
+
+| # | 任务 | 结果 |
+| --- | --- | --- |
+| 1 | 实测记事本 SUT（进程、窗口类名、标题、输入面） | 6 条事实入档，见 README 与 `tests/samples/notepad_screens.md` |
+| 2 | Rust UIA 桥最小集 | `native/uia_bridge`，17 个 C ABI 导出，STA 专用线程 + 句柄代数 |
+| 3 | P0 验收程序 | `p0check.exe` **11/11** |
+| 4 | MoonBit 门面 | `shared` + `core`（含 `uia_stub.c`）+ `cli doctor` **9/9** |
+| 5 | 工程骨架 | 包结构、构建脚本、基线文件、README/.gitignore |
+| 6 | 设计文档同步 | 两份 v1.1 已按实测修订 |
+
+验收命令：
+
+```powershell
+scripts\p0-accept.ps1     # 11/11
+scripts\moon-build.ps1
+scripts\doctor.ps1        # 9/9
+```
+
+Sprint 0 遗留（明确进 Sprint 1）：
+
+- `gp_set_value` 只有 Value pattern 一条路，没有"键盘输入"回退。
+- 没有等待策略：`bind` 之后靠 600ms 硬等，未收敛到 `wait.mbt`。
+- doctor 里"文本区"定位写死了 `document`/`edit` 两条链，没有走 `LocatorChain` 的完整优先级。
+- 覆盖率、快照归一化、diff 都还没有代码。
+
+## Sprint 1（第 1 周）：门面加固 + 探索器 MVP
+
+目标：一次探索能产出**可比对**的稳定模型，并且所有等待都有出处。
+
+| 日 | 任务 | 产出 / DoD |
+| --- | --- | --- |
+| D1 | `core/wait.mbt`：`wait_until(pred, timeout, interval)`；`settle()` 用"标题+节点数+焦点"三条件稳定判定 | 全仓除 `wait.mbt` 外无裸 `Thread::sleep`；lint 脚本能查出来 |
+| D2 | `gp_set_value` 回退链：Value → 键盘输入（`SendInput`）；两条路都失败才返回 `E_PATTERN` | 记事本 `Document` 走 Value；模拟一个只吃键盘的控件验证回退生效 |
+| D3 | `core/explore.mbt`：BFS + `auto_id` 去重 + `hide_offscreen` + `max_nodes` 截断显式上报 | 记事本一次探索节点数稳定（同版本连续两次运行，差值 0） |
+| D4 | 节点分类器：`可点 / 可编辑 / 可选中 / 可展开 / 容器 / 弱（无 auto_id 的 Text）` | 36 节点全部有分类，弱节点有 `weak` 标记 |
+| D5 | 模型序列化：`ModelNode` → 归一化 JSON（键排序、去 stats、ref 重编号） | 两次采集归一化后逐字节一致（diff 为空） |
+| D6 | `scripts/compare-models.ps1`：跑两次探索并比对 | 脚本退出码 0/1 可判 |
+| D7 | 收尾：README 补"探索器用法"，Sprint 1 验收记录 | 一页记录：命令、输出、差异结论 |
+
+Sprint 1 DoD：
+
+1. `moon check --target native` 零错误；`cargo build` 零错误。
+2. `scripts/doctor.ps1` 仍 9/9。
+3. 连续两次探索的归一化模型 diff 为空。
+4. 全仓 `grep sleep` 只命中 `core/wait.mbt`。
+
+## Sprint 2（第 2–3 周）：用例内核 + 快照差异
+
+目标：`case run` 能跑 3 个真实用例，动作前后有稳定 diff。
+
+| 任务 | DoD |
+| --- | --- |
+| 用例格式定稿（MoonBit 结构 + YAML 镜像，二选一为主、另一个只做导入） | 同一用例两种表述执行结果一致 |
+| `assert` 集：存在/属性相等/文本匹配/无变化/窗口标题 | 5 类各有用例覆盖 |
+| `act_and_diff`：动作 + 等稳 + 采集 + diff 在**同一进程内**完成 | 单次调用返回 `{before, after, diff}`，不产生中间全树传输 |
+| `Observe` 8 值枚举 + `uncertain` | 超时场景标记 `uncertain`，且不会重放动作 |
+| CLI：`case run <file> --report json` | 3 个用例一条命令跑完，报告含每步耗时与快照 hash |
+
+Sprint 2 风险：
+
+- diff 的"稳定"是相对的：状态栏字符数、时间戳类文本会天然抖动，必须在归一化阶段按类型屏蔽（列入 `tests/fixtures/normalize-rules.md`）。
+- 键盘输入回退在 STA 线程里容易被输入队列串扰，需要独立线程 + `SendInput` 并校验焦点。
+
+## Sprint 3+（后续）
+
+- Sprint 3：生成器 + 覆盖率门禁（P5）
+- Sprint 4–5：桌面端（P6）
+- Sprint 6：MCP + 多形态一致（P7/P9）
+- Sprint 7：加固与发布（P8/P10）
+
+## 每 Sprint 固定动作
+
+1. 周一开：确认 DoD、列出本周唯一"必须证伪"的假设。
+2. 周三中检：跑一次全链路，记录失败点，不修就写进风险。
+3. 周五收：`scripts\p0-accept.ps1` + `scripts\doctor.ps1` + 本周新增验收，结果贴进 Sprint 记录。
+4. 收尾清进程族：`Get-Process notepad | Stop-Process -Force`。

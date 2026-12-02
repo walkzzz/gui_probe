@@ -1,0 +1,7 @@
+import {
+  "forgui/gui-probe/shared" @shared,
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
+}
+supported_targets = "native"
+options("native-stub": ["uia_stub.c"])

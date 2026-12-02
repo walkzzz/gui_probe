@@ -1,0 +1,216 @@
+// core 包：会话。把一次 COM/STA 生命周期内的所有调用收在一起。
+
+///|
+pub struct Session {
+  mut root : ElemRef
+  mut generation : Int
+  mut last_error : String
+}
+
+///|
+/// 失败时统一在这里补错误串，方便上层直接打印。
+fn explain(code : Int, ctx : String, detail : String) -> String {
+  let label = UiaError::from_code(code).label()
+  if detail.is_empty() {
+    ctx + ": " + label
+  } else {
+    ctx + ": " + label + " / " + detail
+  }
+}
+
+///|
+/// 起会话。STA（apartment=0）是默认值，记事本这类 WinUI3 应用在 STA 下更稳。
+pub fn Session::open(cfg : @shared.SessionConfig) -> Result[Session, String] {
+  let code = gp_init(cfg.apartment).to_int()
+  if code == 0 {
+    Ok({
+      root: ElemRef::none(),
+      generation: gp_generation().to_int(),
+      last_error: "",
+    })
+  } else {
+    Err(explain(code, "gp_init", text_of(gpw_last_error())))
+  }
+}
+
+///|
+/// 只启动进程，不等窗口 —— 记事本会一次拉起两个进程，窗口属于谁必须靠 bind 判定。
+pub fn Session::launch(
+  self : Session,
+  exe : String,
+  args_json : String,
+  workdir : String,
+) -> Result[Int, String] {
+  let code = gpw_launch(
+    bytes_of(exe),
+    bytes_of(args_json),
+    bytes_of(workdir),
+  ).to_int()
+  if code > 0 {
+    Ok(code)
+  } else {
+    self.last_error = text_of(gpw_last_error())
+    Err(explain(code, "gp_launch", self.last_error))
+  }
+}
+
+///|
+/// 绑定到“新出现、可见、有标题”的窗口，成功后 root 指向窗口元素。
+pub fn Session::bind(
+  self : Session,
+  launcher_pid : Int,
+  timeout_ms : Int,
+) -> Result[Unit, String] {
+  let raw = gp_bind_window(launcher_pid, timeout_ms).to_int()
+  if raw > 0 {
+    self.root = ElemRef::from_raw(raw)
+    self.generation = gp_generation().to_int()
+    Ok(())
+  } else {
+    self.last_error = text_of(gpw_last_error())
+    Err(explain(raw, "gp_bind_window", self.last_error))
+  }
+}
+
+///|
+/// 采集原始树 JSON。不做解析，解析交给 snapshot.mbt。
+pub fn Session::tree_json(
+  self : Session,
+  depth : Int,
+  hide_offscreen : Bool,
+) -> Result[String, String] {
+  if self.root.is_none() {
+    return Err("tree_json: 会话未绑定窗口")
+  }
+  let hide = if hide_offscreen {
+    1
+  } else {
+    0
+  }
+  let code = gpw_tree(
+    self.root.to_raw(),
+    depth,
+    hide,
+  )
+  let text = text_of(code)
+  if text.is_empty() {
+    self.last_error = text_of(gpw_last_error())
+    Err(explain(-1, "gp_tree", self.last_error))
+  } else {
+    Ok(text)
+  }
+}
+
+///|
+/// 按定位器找元素。kind 用 shared 里的 wire 值。
+pub fn Session::locate(
+  self : Session,
+  kind : @shared.LocatorKind,
+  value : String,
+) -> Result[ElemRef, String] {
+  if self.root.is_none() {
+    return Err("locate: 会话未绑定窗口")
+  }
+  let loc = @shared.Locator::new(kind, value)
+  let raw = gpw_find(
+    self.root.to_raw(),
+    bytes_of(loc.to_json()),
+  ).to_int()
+  if raw > 0 {
+    Ok(ElemRef::from_raw(raw))
+  } else {
+    self.last_error = text_of(gpw_last_error())
+    Err(explain(raw, "gp_find", self.last_error))
+  }
+}
+
+///|
+pub fn Session::prop(self : Session, r : ElemRef, p : @shared.Prop) -> String {
+  text_of(gpw_get_prop(r.to_raw(), p.code()))
+}
+
+///|
+pub fn Session::invoke(self : Session, r : ElemRef) -> Result[Unit, String] {
+  self.act("gp_invoke", gp_invoke(r.to_raw()).to_int())
+}
+
+///|
+pub fn Session::toggle(self : Session, r : ElemRef) -> Result[Unit, String] {
+  self.act("gp_toggle", gp_toggle(r.to_raw()).to_int())
+}
+
+///|
+pub fn Session::select_item(self : Session, r : ElemRef) -> Result[Unit, String] {
+  self.act("gp_select_item", gp_select_item(r.to_raw()).to_int())
+}
+
+///|
+pub fn Session::close_element(self : Session, r : ElemRef) -> Result[Unit, String] {
+  self.act("gp_close", gp_close(r.to_raw()).to_int())
+}
+
+///|
+fn Session::act(self : Session, ctx : String, code : Int) -> Result[Unit, String] {
+  if code == 0 {
+    Ok(())
+  } else {
+    self.last_error = text_of(gpw_last_error())
+    Err(explain(code, ctx, self.last_error))
+  }
+}
+
+///|
+pub fn Session::set_value(
+  self : Session,
+  r : ElemRef,
+  text : String,
+) -> Result[Unit, String] {
+  self.act(
+    "gp_set_value",
+    gpw_set_value(r.to_raw(), bytes_of(text)).to_int(),
+  )
+}
+
+///|
+pub fn Session::screenshot(
+  self : Session,
+  r : ElemRef,
+  out_path : String,
+) -> Result[Unit, String] {
+  self.act(
+    "gp_screenshot",
+    gpw_screenshot(r.to_raw(), bytes_of(out_path)).to_int(),
+  )
+}
+
+///|
+pub fn Session::release(self : Session, r : ElemRef) -> Unit {
+  gp_release(r.to_raw())
+}
+
+///|
+pub fn Session::live_handles(self : Session) -> Int {
+  gp_live_handles().to_int()
+}
+
+///|
+/// 可见顶层窗口清单（JSON）：{"count":n,"windows":[{pid,hwnd,title,class}]}
+pub fn Session::windows_json(self : Session) -> String {
+  text_of(gpw_list_windows())
+}
+
+///|
+pub fn Session::last_error_text(self : Session) -> String {
+  self.last_error
+}
+
+///|
+pub fn Session::generation(self : Session) -> Int {
+  self.generation
+}
+
+///|
+/// 当前绑定的窗口元素。
+pub fn Session::root_ref(self : Session) -> ElemRef {
+  self.root
+}

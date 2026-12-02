@@ -1,0 +1,18 @@
+[package]
+name = "uia_bridge"
+version = "0.1.0"
+edition = "2021"
+description = "C ABI bridge over Windows UI Automation for gui-probe (MoonBit consumer)"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "p0check"
+path = "src/bin/p0check.rs"
+
+[dependencies]
+# features: screenshot 提供 capture_element + save_png；pattern 由默认的 control 特性引入
+uiautomation = { version = "0.25.3", features = ["screenshot"] }
+serde_json = "1"
