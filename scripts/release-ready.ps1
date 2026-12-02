@@ -8,10 +8,11 @@
 #   4b) bridge      (gp_*/gpw_* only in uia/bridge/replay/wait)
 #   5) tests        (native unit tests, 0 failed)
 #   6) coverage     (MUST run alone: no other moon command in parallel)
-#   7) optional end-to-end (p0-accept + compare-models + replay-accept)
+#   6b) replay      (record -> replay -> wire byte-identical; opens notepad once)
+#   7) optional end-to-end (p0-accept + compare-models)
 #
 # Usage:
-#   scripts/release-ready.ps1                 # gates 1-7 (incl. bridge)
+#   scripts/release-ready.ps1                 # gates 1-6b (incl. bridge + replay)
 #   scripts/release-ready.ps1 -WithE2E        # + p0-accept + compare-models
 #   scripts/release-ready.ps1 -SkipCoverage   # fast path while iterating
 param(
@@ -49,10 +50,13 @@ if ($SkipCoverage) {
   Invoke-Gate "coverage" "scripts/check-coverage.ps1" @("-MinPercent", "$MinCoverage")
 }
 
+# 回放是默认门禁：它证明"录制/回放这条缝没走样"，而这是桥接设计的地基。
+# 代价是每次多开一次记事本（约 10 秒），换来"wire 与真实运行逐字节相同"的硬证据。
+Invoke-Gate "replay" "scripts/replay-accept.ps1" @()
+
 if ($WithE2E) {
   Invoke-Gate "p0-accept" "scripts/p0-accept.ps1" @()
   Invoke-Gate "compare-models" "scripts/compare-models.ps1" @()
-  Invoke-Gate "replay" "scripts/replay-accept.ps1" @()
 }
 
 Write-Output ""
@@ -86,6 +90,10 @@ if ($py) {
   }
   $argv += @("--log", ("INFO:release-ready HEAD {0}" -f (git rev-parse --short HEAD)))
   & $py @argv | Out-Null
+
+  # db 本身不入库，但"哪个版本跑过哪些门禁、挂了什么证据"要能随仓库走：
+  # 每次发布检查后导出一份元数据快照，data/store-snapshot.json 由人 review 后提交。
+  & $py scripts/export_store.py --db data/gui_probe.db --out data/store-snapshot.json
 }
 
 Write-Output ""

@@ -65,7 +65,7 @@ Sprint 1 DoD：
 
 额外落地（原计划外）：
 
-1. **单测与门禁**：51 条 MoonBit 白盒测试全绿；`scripts/` 下 7 个门禁（deny-warn / version / sleep / md-links / bridge / tests / coverage）+ 默认门禁经 `release-ready` 一票通过；`-WithE2E` 追加 p0-accept / compare-models / replay-accept，实测 `RELEASE_READY: YES`。
+1. **单测与门禁**：51 条 MoonBit 白盒测试全绿；`scripts/` 下 8 个默认门禁（deny-warn / version / sleep / md-links / bridge / tests / coverage / **replay**）经 `release-ready` 一票通过；`-WithE2E` 再追加 p0-accept / compare-models，实测 `RELEASE_READY: YES`。
 2. **版本单一真源**：`moon.mod` → `shared/version.mbt`（生成物，禁止手改）→ `CHANGELOG.md` 的 `[版本]`，由 `sync-version.ps1 -Check` 三方对齐校验。
 3. **成果库**：`scripts/store_artifacts.py` 等把报告/模型/门禁/日志写进 `data/gui_probe.db`，并注册为 DBX 连接 `gui-probe store`，DBX MCP 查询实测可用；`release-ready` 每次自动把覆盖率/报告/wire 一起入库。
 4. **桥接缝**（0.1.2–0.1.4）：`core/bridge.mbt` 17 操作 + `core/fake.mbt` 假桥/假时钟 + `core/replay.mbt` 录制与回放，覆盖率 27.4% → 61.1%，阈值 55；第 7 门禁 `check-bridge.ps1` 守住「不许绕过缝」；`replay-accept` 要求回放 wire 与真实运行逐字节相同。设计见 `docs/FAKE_BRIDGE.md`。

@@ -34,7 +34,18 @@ python scripts\store_artifacts.py --db data/gui_probe.db --stage gates `
   --report tests/golden/p0-report.json
 ```
 
-`scripts\release-ready.ps1` 每次跑完都会自动入库一行（stage=`release-ready`，带 8 条门禁结论、HEAD 提交号），并把**当次落盘成果一起入库**：`draft/_gates/coverage.txt`、`tests/golden/p0-report.json`、`draft/_p1/compare/run_a.txt`、`run_b.txt`。也就是说"发布的证据链"= 一行 run + 这些 artifact，不用再手工补。
+`scripts\release-ready.ps1` 每次跑完都会自动入库一行（stage=`release-ready`，默认 8 条门禁结论、HEAD 提交号），并把**当次落盘成果一起入库**：`draft/_gates/coverage.txt`、`tests/golden/p0-report.json`、`draft/_p1/compare/run_a.txt`、`run_b.txt`。也就是说"发布的证据链"= 一行 run + 这些 artifact，不用再手工补。
+
+入库之后自动调用 `scripts/export_store.py`，把元数据导成 `data/store-snapshot.json`：
+
+```powershell
+python scripts\export_store.py            # -> data/store-snapshot.json
+# EXPORTED data/store-snapshot.json: runs=19 gates=129 artifacts=51
+```
+
+**为什么快照入库、db 不入库**：db 是二进制，每次跑都变，git 里既不可 diff 也徒增体积；
+而"哪个版本跑过哪些门禁、挂了哪些证据（path/sha256/bytes）"恰恰是 code review 要看的东西。
+所以 `.gitignore` 只挡 `data/*.db`，快照 JSON 照常提交。
 
 ## 3. 读取
 

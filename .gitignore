@@ -18,7 +18,8 @@ draft/
 *.log
 *.tmp
 
-# 本地产物库（结构由 scripts/store_artifacts.py 建，db 文件本身不入库）
+# 本地产物库：db 二进制不入库，元数据快照 data/store-snapshot.json 入库
+# （快照由 scripts/export_store.py 导出，每次 release-ready 自动刷新）
 data/*.db
 data/*.db-journal
 

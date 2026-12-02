@@ -130,8 +130,8 @@ nodes=14 truncated=false depth=2 capped=true weak=4
 迭代固定顺序：改代码 → `check-deny-warn` → `check-bridge` → `check-tests` → `check-coverage` → 端到端。最终由 `release-ready` 一票通过：
 
 ```powershell
-scripts\release-ready.ps1              # 7 个门禁：deny-warn / version / sleep / md-links / bridge / tests / coverage
-scripts\release-ready.ps1 -WithE2E     # 再加 p0-accept + compare-models + replay-accept
+scripts\release-ready.ps1              # 8 个门禁：deny-warn / version / sleep / md-links / bridge / tests / coverage / replay
+scripts\release-ready.ps1 -WithE2E     # 再加 p0-accept + compare-models
 scripts\release-ready.ps1 -SkipCoverage
 ```
 
@@ -140,7 +140,8 @@ scripts\release-ready.ps1 -SkipCoverage
 1. **跑覆盖率时不能并行跑任何其他 moon 命令**，否则覆盖率数据被冲掉或报 `LNK1104`。
 2. 版本真值只有 `moon.mod`；`shared/version.mbt` 是生成物，用 `scripts/sync-version.ps1` 重建，`-Check` 会校验它和 `CHANGELOG.md` 里的 `[版本]` 一致。
 3. 所有等待只走 `core/wait.mbt`；`check-sleep.ps1` 会发现裸 sleep。
-4. 每个门禁结论都会自动写进成果库（stage=`release-ready`），退化能回溯。
+4. 每个门禁结论都会自动写进成果库（stage=`release-ready`），退化能回溯；跑完还会刷新
+   `data/store-snapshot.json`（db 的元数据快照，随仓库入库，db 本身不入库）。
 5. 桥符号（`gp_*`/`gpw_*`）只许出现在 `core/uia.mbt`、`core/bridge.mbt`、`core/replay.mbt`、`core/wait.mbt`；`check-bridge.ps1` 抓的是「符号 + 括号」的真调用，错误串里的 `gp_tree` 引用不算（否则误报 29 处）。
 6. `tests/golden/p0-report.json` 是**当次运行的证据**，里面带 pid / rss / 字节数这类易变字段，所以每次跑完都会 diff；判断回归看 `passed/total` 和条目名，不要拿整篇 JSON 当基准比对。
 

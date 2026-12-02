@@ -9,6 +9,28 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.5] - 2026-12-02
+
+回放从"额外验收"升级为**默认门禁**；成果库开始留可 review 的快照。
+
+### 变更
+
+- `scripts/release-ready.ps1`：`replay` 移到默认门禁链（第 8 项），不再只在 `-WithE2E` 里跑。
+  代价是每次多开一次记事本（约 10 秒），换来"回放 wire 与真实运行逐字节相同"的固定证据；
+  `-WithE2E` 现在只追加 `p0-accept` + `compare-models`。
+- 门禁顺序固化：deny-warn → version → sleep → md-links → bridge → tests → coverage → **replay**。
+
+### 新增
+
+- `scripts/export_store.py`：把 `data/gui_probe.db` 的元数据（runs / gates / artifacts，不含
+  artifact 的 content 大字段）导成 `data/store-snapshot.json`，字段序固定、可 diff。
+- `release-ready` 每次入库后自动刷新该快照；db 二进制仍不入库，但"哪个版本跑过哪些门禁、
+  挂了什么证据"现在能随仓库走，改动能进 code review。
+
+### 验收
+
+`release-ready`（默认参数，含 replay）全绿：8 门禁 0 failed；快照 `runs=19 gates=129 artifacts=51`。
+
 ## [0.1.4] - 2026-12-02
 
 回放能自己跑了：`cli replay` 从录制里读输入，驱动一次完整会话。
