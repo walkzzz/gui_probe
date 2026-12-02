@@ -9,6 +9,26 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.7] - 2026-12-02
+
+修 CI 的第一个真问题：链接路径不能写死某台机器的盘符。
+
+### 修复
+
+- `cli/moon.pkg` 的 `/LIBPATH` 从写死 `C:/forGUI/...` 改为由 `scripts/sync-link.ps1`
+  在构建前按当前仓库根生成。原来的写法在 CI（`D:\a\gui_probe\gui_probe`）上必然
+  `LNK1181`，这正是首次 ci 运行在 "build cli (MoonBit)" 一步失败的原因。
+- `scripts/moon-build.ps1` 先 sync link 再 `moon build`，并打印一行 moon 版本，便于对版本差异。
+- `ci.yml` 增加 toolchain 版本诊断步（`moon version` / `cargo --version` / `cl`），
+  下次失败能直接看出是工具链还是代码。
+- `pages.yml` 给 `configure-pages` 加 `enablement: true`，尝试首次自动启用 Pages；
+  若仓库 token 无 admin 权限，仍需在 Settings → Pages 手工把 Source 选为 GitHub Actions。
+
+### 验收
+
+本机 `moon-build.ps1` 复跑通过（`Finished. moon: ran 34 tasks`），`LINK_SYNCED C:/forGUI/...`；
+`release-ready` 全绿见下一次运行。
+
 ## [0.1.6] - 2026-12-02
 
 远程 CI/CD 落地：门禁搬到 GitHub，质量看板上 Pages，打 tag 自动发版。

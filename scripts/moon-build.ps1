@@ -20,7 +20,9 @@ cargo build
 if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
 Pop-Location
 
-Write-Output '[2/3] moon build --target native'
+Write-Output '[2/3] sync link path + moon build --target native'
+& (Join-Path $PSScriptRoot 'sync-link.ps1')
+Write-Output ("  moon {0}" -f ((moon version) -join ' '))
 cmd /c "call `"$vs`" >nul && cd /d `"$root`" && moon build --target native"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
