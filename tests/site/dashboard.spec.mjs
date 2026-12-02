@@ -163,11 +163,24 @@ test.describe("gui-probe 质量看板", () => {
     await testInfo.attach("dashboard", { path: file, contentType: "image/png" });
   });
 
-  test("线上 Pages（可选，需先在仓库启用 Actions 源）", async ({ page }) => {
+  test("线上 Pages：部署产物与仓库快照一致", async ({ page }) => {
     const site = process.env.SITE_URL;
     test.skip(!site, "未设置 SITE_URL，跳过线上检查");
-    const resp = await page.goto(site);
-    expect(resp?.status()).toBe(200);
+
+    // 刚部署完 CDN 可能还在回源，给它 90 秒；这是"等上线"，不是"等页面变绿"
+    await expect
+      .poll(async () => (await page.goto(site, { waitUntil: "domcontentloaded" }))?.status(), {
+        timeout: 90_000,
+        intervals: [2_000, 5_000],
+      })
+      .toBe(200);
+
     await expect(page).toHaveTitle("gui-probe 质量看板");
+    // 只查"这份部署是不是仓库这一版"：版本、最新一次的状态与门禁计数
+    await expect(page.locator(".sub")).toContainText(version);
+    const values = page.locator(".kpi .v");
+    await expect(values.nth(0)).toHaveText(latest.status === "pass" ? "PASS" : "FAIL");
+    await expect(values.nth(1)).toHaveText(`${passed}/${latestGates.length}`);
+    await expect(page.locator("table").nth(1).locator("tr").nth(1)).toContainText(latest.run_uid);
   });
 });

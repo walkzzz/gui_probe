@@ -158,7 +158,7 @@ scripts\release-ready.ps1 -SkipReplay -SkipSite -NoStore   # 无桌面/无浏览
 | 工作流 | 触发 | 跑什么 | 不跑什么 |
 |---|---|---|---|
 | `.github/workflows/ci.yml` | push master / PR / 手动 | windows-latest：装 MoonBit + MSVC + Rust → 构建桥与 CLI → `release-ready -SkipReplay -SkipSite -NoStore`（静态门禁 + 单测 + 覆盖率），上传 `coverage.txt` | `p0-accept` / `compare-models` / `replay`：都要真开记事本，托管 runner 没有交互桌面；`site` 由 `site.yml` 单独跑，不重复下载 chromium |
-| `.github/workflows/pages.yml` | push master / 手动 | ubuntu：`scripts/build_site.py` 读 `data/store-snapshot.json` 渲染质量看板 → 发 GitHub Pages | 不读 db、不跑测试 |
+| `.github/workflows/pages.yml` | push master / 手动 | ubuntu：`build_site.py` 读快照渲染看板 → 发 Pages；部署完成后由 `live` job 用 Playwright 回读线上页，核对版本 / 最新状态 / 门禁计数 / 最新 run | 构建阶段不读 db；回读只验"部署是否等于仓库这一版"，结构测试由 site.yml 负责 |
 | `.github/workflows/release.yml` | push tag `v*.*.*` | 从 CHANGELOG 抽该版本段落当 Release 正文，附 `data/store-snapshot.json` | 不重复跑测试（CI 已在 master 验过） |
 
 质量看板：<https://walkzzz.github.io/gui_probe/>（门禁矩阵 + 最近运行 + 证据清单）。
@@ -203,7 +203,8 @@ npm test                              # 8 条用例，约 4 秒
 - 全页截图落在 `tests/site/test-results/**/dashboard-full.png`；HTML 报告在
   `tests/site/playwright-report/index.html`。
 - 线上检查：`SITE_URL=https://walkzzz.github.io/gui_probe/ npm test`，未设置则该条 skip。
-- CI：`.github/workflows/site.yml`（ubuntu + chromium），失败时上传报告与截图。
+- CI：`.github/workflows/site.yml`（ubuntu + chromium）跑整套结构测试；`pages.yml` 的 `live` job 在部署后回读线上页，
+  核对版本、最近一次的状态与门禁计数。两处失败时都上传报告与截图。
 
 ## 桥接缝（可注入假桥 / 录制）
 
