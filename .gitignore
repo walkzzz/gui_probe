@@ -16,6 +16,7 @@ native/**/target/
 # 临时产物
 draft/
 /site/
+logs/
 
 # Playwright 页面测试
 tests/site/node_modules/

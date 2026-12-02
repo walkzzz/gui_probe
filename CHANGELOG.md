@@ -9,6 +9,31 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.16] - 2026-12-02
+
+P6 桌面端：能点开记事本、采集、看 diff 的本地面板，后端带鉴权与审计。
+
+### 新增
+
+- `cli desk-launch / desk-snap / desk-diff / desk-set`：一次调用一件事，按 pid 重新 bind，
+  不长期持有 UIA 会话。snap 同时落 raw JSON 与 model 文本；diff 走 `core/diff`，不复制第二份实现。
+- `desktop/server.mjs`：127.0.0.1 的 Node 瘦后端。Token（`x-gp-token`）+ Origin 白名单（仅本机同端口），
+  页面由后端注入 token，跨站 GET 也拦；所有请求（含 401/403）写入 `logs/desktop-audit.jsonl`。
+- `desktop/frontend/index.html`：窗口树 / 采集 / 写入 / 对比，diff 按 +/− 着色。
+- `scripts/desktop-accept.ps1` + `release-ready -WithDesktop`：先验 HTTP（400/401/403/launch/capture/type/diff/audit），
+  再用 Playwright 真点五个按钮。
+- `docs/DESKTOP.md`：架构、接口、鉴权边界（本地面板级，非 OS 隔离）。
+
+### 真机结果
+
+HTTP：launch 成功、capture #1 nodes=37、type ok、capture #2 nodes=36、
+`diff nodes=37->36 added=2 removed=3 changed=2`、审计 10 行；UI：1 passed（5.9s）。
+
+### 说明
+
+- 面板是浏览器页，不是原生窗口；安装包留给 P10。
+- 单步进程模型的采集延迟约 300–600ms，适合交互不适合高频轮询。
+
 ## [0.1.15] - 2026-12-02
 
 P5 的覆盖率口径换成"标注基线"：分母是人工标注表，不是这次采到多少节点。

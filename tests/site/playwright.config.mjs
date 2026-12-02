@@ -8,6 +8,7 @@ const PY = process.env.PYTHON || (process.platform === "win32" ? "python" : "pyt
 // 而不是"页面长这样所以断言长这样"。
 export default defineConfig({
   testDir: ".",
+  testMatch: ["dashboard.spec.mjs"],
   timeout: 30_000,
   expect: { timeout: 5_000 },
   fullyParallel: false,

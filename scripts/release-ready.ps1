@@ -18,6 +18,7 @@
 #   scripts/release-ready.ps1 -WithCase       # + case-accept (真开记事本，桌面专用)
 #   scripts/release-ready.ps1 -WithGen        # + gen-accept（生成骨架并跑通，桌面专用）
 #   scripts/release-ready.ps1 -WithCover      # + cover-accept（标注基线覆盖率 ≥80%，桌面专用）
+#   scripts/release-ready.ps1 -WithDesktop    # + desktop-accept（面板 UI 真点，桌面专用）
 #   scripts/release-ready.ps1 -SkipCoverage   # fast path while iterating
 #   scripts/release-ready.ps1 -SkipSite        # skip the dashboard's browser tests
 #   scripts/release-ready.ps1 -SkipReplay -SkipSite -NoStore   # headless CI (no desktop/browser/db)
@@ -26,6 +27,7 @@ param(
   [switch]$WithCase,
   [switch]$WithGen,
   [switch]$WithCover,
+  [switch]$WithDesktop,
   [switch]$SkipCoverage,
   [switch]$SkipSite,
   [switch]$SkipReplay,
@@ -101,6 +103,11 @@ if ($WithGen) {
 # 标注基线覆盖率：分母来自 tests/samples/notepad_screens.md，不是"这次采到多少节点"
 if ($WithCover) {
   Invoke-Gate "cover" "scripts/cover-accept.ps1" @()
+}
+
+# 桌面面板：HTTP 鉴权/审计 + Playwright 真点按钮（真开记事本）
+if ($WithDesktop) {
+  Invoke-Gate "desktop" "scripts/desktop-accept.ps1" @()
 }
 
 Write-Output ""

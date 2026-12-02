@@ -515,6 +515,130 @@ fn cmd_cover(baseline_path : String, out_path : String, snap_path : String) -> U
 }
 
 ///|
+/// 桌面端后端用的单步命令：一次调用只做一件事，进程退出后窗口仍活着。
+/// 面板（Node 瘦后端）靠 pid 反复 bind，不长期持有 UIA 会话。
+fn cmd_desk_launch() -> Unit {
+  let cfg = @shared.SessionConfig::default()
+  let session = match @core.Session::open(cfg) {
+    Ok(s) => s
+    Err(e) => {
+      println("ERR open: \{e}")
+      return
+    }
+  }
+  let pid = match session.launch(notepad_exe(), "[]", "") {
+    Ok(p) => p
+    Err(e) => {
+      println("ERR launch: \{e}")
+      return
+    }
+  }
+  match session.bind(pid, cfg.bind_timeout_ms) {
+    Ok(_) => println("OK pid=\{pid.to_string()} root=\{session.root_ref().to_string()}")
+    Err(e) => println("ERR bind: \{e}")
+  }
+  session.release(session.root_ref())
+}
+
+///|
+/// 采一次快照，同时落两份：raw JSON（可再解析）与 model wire（给人看）。
+fn cmd_desk_snap(pid : Int, raw_path : String, model_path : String) -> Unit {
+  let cfg = @shared.SessionConfig::default()
+  let session = match @core.Session::open(cfg) {
+    Ok(s) => s
+    Err(e) => {
+      println("ERR open: \{e}")
+      return
+    }
+  }
+  match session.bind(pid, cfg.bind_timeout_ms) {
+    Ok(_) => ()
+    Err(e) => {
+      println("ERR bind: \{e}")
+      return
+    }
+  }
+  let _ = @core.settle(fn() {
+    match session.tree_json(6, true) {
+      Ok(j) => j
+      Err(_) => ""
+    }
+  }, @core.WaitOpts::fast())
+  match session.tree_json(6, true) {
+    Ok(raw) => {
+      let w1 = @core.write_text_file(raw_path, raw)
+      match @core.parse_snapshot(raw) {
+        Ok(snap) => {
+          let model = @core.model_wire(snap)
+          let w2 = @core.write_text_file(model_path, model)
+          println(
+            "OK nodes=\{snap.nodes.to_string()} raw=\{if w1 { "1" } else { "0" }} model=\{if w2 { "1" } else { "0" }}",
+          )
+        }
+        Err(e) => println("ERR parse: \{e}")
+      }
+    }
+    Err(e) => println("ERR tree: \{e}")
+  }
+  session.release(session.root_ref())
+}
+
+///|
+/// 两份 raw 快照做身份键 diff。diff 逻辑在 core，后端不复制一份。
+fn cmd_desk_diff(before_path : String, after_path : String) -> Unit {
+  let a = @core.read_text_file(before_path)
+  let b = @core.read_text_file(after_path)
+  if a.is_empty() || b.is_empty() {
+    println("ERR diff: 快照读不到（\{before_path} / \{after_path}）")
+    return
+  }
+  let before = match @core.parse_snapshot(a) {
+    Ok(s) => s
+    Err(e) => {
+      println("ERR before: \{e}")
+      return
+    }
+  }
+  let after = match @core.parse_snapshot(b) {
+    Ok(s) => s
+    Err(e) => {
+      println("ERR after: \{e}")
+      return
+    }
+  }
+  println(@core.diff_models(before, after).wire())
+}
+
+///|
+/// 往当前文本面写一段字，仅用于面板演示"采集→改→再采集→看 diff"。
+fn cmd_desk_set(pid : Int, text : String) -> Unit {
+  let cfg = @shared.SessionConfig::default()
+  let session = match @core.Session::open(cfg) {
+    Ok(s) => s
+    Err(e) => {
+      println("ERR open: \{e}")
+      return
+    }
+  }
+  match session.bind(pid, cfg.bind_timeout_ms) {
+    Ok(_) => ()
+    Err(e) => {
+      println("ERR bind: \{e}")
+      return
+    }
+  }
+  match session.locate(@shared.LocatorKind::ControlType, "Document") {
+    Ok(r) =>
+      match session.set_value(r, text) {
+        Ok(_) => println("OK set")
+        Err(e) => println("ERR set: \{e}")
+      }
+    Err(e) => println("ERR locate: \{e}")
+  }
+  session.release(session.root_ref())
+}
+
+///|
 fn main {
   let argv = @env.args()
   let cmd = if argv.length() > 1 {
@@ -567,6 +691,28 @@ fn main {
         ""
       }
       cmd_gen(argv[2], snap_path)
+    }
+    "desk-launch" => cmd_desk_launch()
+    "desk-snap" => {
+      if argv.length() < 5 {
+        println("用法: cli desk-snap <pid> <raw.json> <model.txt>")
+        return
+      }
+      cmd_desk_snap(digits_to_int(argv[2], 0), argv[3], argv[4])
+    }
+    "desk-diff" => {
+      if argv.length() < 4 {
+        println("用法: cli desk-diff <before.json> <after.json>")
+        return
+      }
+      cmd_desk_diff(argv[2], argv[3])
+    }
+    "desk-set" => {
+      if argv.length() < 4 {
+        println("用法: cli desk-set <pid> <text>")
+        return
+      }
+      cmd_desk_set(digits_to_int(argv[2], 0), argv[3])
     }
     "cover" => {
       if argv.length() < 3 {
