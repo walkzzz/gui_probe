@@ -53,10 +53,14 @@ pub fn role_of(control_type : String, class_name : String) -> Role {
 ///|
 /// 节点一行 wire：`e12|edit|Document|文本编辑器|RichEditD2DPT|-|l,t,r,b`
 pub fn node_wire(n : NodeView, model_id : String) -> String {
+  model_id + "|" + node_body(n)
+}
+
+///|
+/// 节点内容（不含 id）：diff 只比"这个节点长什么样"，id/模型编号在两边各自重排，不能参与比较。
+pub fn node_body(n : NodeView) -> String {
   let auto = if n.automation_id.is_empty() { "-" } else { n.automation_id }
   let b = n.bounds
-  model_id +
-  "|" +
   role_of(n.control_type, n.class_name).wire() +
   "|" +
   n.control_type +

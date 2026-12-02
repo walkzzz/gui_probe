@@ -102,6 +102,14 @@ Total: 745/1220 = 61.1%
 | `Observe` 8 值枚举 + `uncertain` | 超时场景标记 `uncertain`，且不会重放动作 |
 | CLI：`case run <file> --report json` | 3 个用例一条命令跑完，报告含每步耗时与快照 hash |
 
+### Sprint 2 进度（2026-12-02 实测）
+
+| 任务 | 状态 | 实证 |
+| --- | --- | --- |
+| 快照 diff（身份键） | 完成 | `core/diff.mbt`：以 `control_type + auto/name + 兄弟序号` 的路径做身份键，同级插入不牵连；6 条单测，单测总数 51→57 |
+| 用例格式定稿 | 未开始 | 需要先决定主格式（MoonBit 结构 vs 文本/YAML 镜像），再谈断言集 |
+| assert 集 / `act_and_diff` / `case run` | 未开始 | 依赖用例格式与 diff 的归一化规则 |
+
 Sprint 2 风险：
 
 - diff 的"稳定"是相对的：状态栏字符数、时间戳类文本会天然抖动，必须在归一化阶段按类型屏蔽（列入 `tests/fixtures/normalize-rules.md`）。
