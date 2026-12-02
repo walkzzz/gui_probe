@@ -138,6 +138,7 @@ def main():
   .pass {{ color:var(--ok); }} .fail {{ color:var(--no); }}
   table {{ width:100%; border-collapse:collapse; background:var(--card);
            border:1px solid var(--line); border-radius:10px; overflow:hidden; }}
+  .tw {{ overflow-x:auto; -webkit-overflow-scrolling:touch; border-radius:10px; }}
   th,td {{ padding:8px 10px; text-align:left; border-bottom:1px solid var(--line); font-size:13px; }}
   th {{ color:var(--dim); font-weight:600; }}
   tr:last-child td {{ border-bottom:none; }}
@@ -165,22 +166,22 @@ def main():
   </div>
 
   <h2>门禁矩阵（最近 {recent_n} 次）</h2>
-  <table>
+  <div class="tw"><table>
     <tr><th>门禁</th>{head_cells}</tr>
     {matrix_rows}
-  </table>
+  </table></div>
 
   <h2>运行记录</h2>
-  <table>
+  <div class="tw"><table>
     <tr><th>run</th><th>状态</th><th>门禁</th><th>摘要</th><th>HEAD</th></tr>
     {run_rows}
-  </table>
+  </table></div>
 
   <h2>最近一次运行的证据</h2>
-  <table>
+  <div class="tw"><table>
     <tr><th>类型</th><th>路径</th><th>字节</th><th>sha256</th></tr>
     {art_rows}
-  </table>
+  </table></div>
 
   <div class="foot">
     数据来自 <span class="mono">data/store-snapshot.json</span>（由 <span class="mono">scripts/export_store.py</span> 导出，

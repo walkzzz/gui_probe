@@ -15,7 +15,12 @@ native/**/target/
 
 # 临时产物
 draft/
-site/
+/site/
+
+# Playwright 页面测试
+tests/site/node_modules/
+tests/site/test-results/
+tests/site/playwright-report/
 *.log
 *.tmp
 

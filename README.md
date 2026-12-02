@@ -182,6 +182,27 @@ start site\index.html
 CI 与本机的差别只在"桌面项"：CI 用 `-SkipReplay` 明确跳过，并在输出里留一行
 `(replay skipped by -SkipReplay...)`，不假装跑过。
 
+## 看板页面的 Playwright 测试
+
+看板不是"生成完看一眼"就行的静态页：它是质量证据的展示层，错了会误导人。所以用 Playwright 逐项比对，
+期望值全部来自 `data/store-snapshot.json`，页面与快照不一致即失败。
+
+```powershell
+cd tests\site
+npm ci                                # 首次
+npx playwright install chromium       # 首次（本机已有缓存的会跳过）
+npm test                              # 8 条用例，约 4 秒
+```
+
+- `globalSetup` 先跑 `scripts/build_site.py` 重建页面，测的是当前快照渲染出的 HTML，不是旧产物；
+  静态服务由 `webServer` 起（`python -m http.server`，Windows 用 `python`，CI 用 `python3`）。
+- 断言覆盖：标题/版本、4 个 KPI 数值、门禁矩阵的每一格（含老 run 独有门禁在最新列的 `·`）、
+  运行记录行数与首行、证据清单、页脚 5 个链接的 href、390px 窄屏无横向滚动且 KPI 变 2 列。
+- 全页截图落在 `tests/site/test-results/**/dashboard-full.png`；HTML 报告在
+  `tests/site/playwright-report/index.html`。
+- 线上检查：`SITE_URL=https://walkzzz.github.io/gui_probe/ npm test`，未设置则该条 skip。
+- CI：`.github/workflows/site.yml`（ubuntu + chromium），失败时上传报告与截图。
+
 ## 桥接缝（可注入假桥 / 录制）
 
 `Session` 的所有桥调用都过 `core/bridge.mbt` 的 `Bridge`（17 个操作）。生产走 `Bridge::real()`，
