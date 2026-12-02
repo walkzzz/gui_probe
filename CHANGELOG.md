@@ -9,6 +9,31 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.15] - 2026-12-02
+
+P5 的覆盖率口径换成"标注基线"：分母是人工标注表，不是这次采到多少节点。
+
+### 新增
+
+- `core/baseline.mbt`：解析 `tests/samples/notepad_screens.md` 的 S001–S006 表格。
+  支持 `class_name=/control_type=/automation_id=/name=`、`name` 含/以…开头、`^\d+ …$` 数字正则；
+  裸名字（`ContentTextBlock`）按 automation_id 匹配；按字段组合去重；`—` 行跳到"不可判定"。
+  断言里写了 `enabled`/`可点` 的条目，命中节点必须 `enabled=true` 才算过。
+- `cli cover <baseline.md> [out.txt] [snapshot.json]`：点一次 `AddButton` 开新标签页，
+  等稳后采快照统计——S001 是空白页，拿脏窗口统计没有意义。
+- `scripts/cover-accept.ps1` + `release-ready -WithCover`：`items>=15` 且 `coverage>=80%`。
+- `docs/COVER.md`：分母来源、采样方式、口径边界。
+
+### 真机结果
+
+`基线条目=22 页面=6 不可判定=1`，`cover items=22 hit=22 missed=0 coverage=100.0%`。
+单测 81 条（新增 3 条 baseline 单测）。
+
+### 口径边界
+
+分子只验**定位命中 + enabled**；md 断言列里的 `Value == "hello"`、标题变 `*hello` 这类内容断言
+没有自动执行，仍靠 `cases/*.txt` 的用例。所以 100% 是"标注节点的定位覆盖率"，不是"断言全通过"。
+
 ## [0.1.14] - 2026-12-02
 
 Sprint 3 首版：生成器把"36 个节点"变成"17 步可跑骨架"，并且由门禁证明它跑得通。

@@ -17,6 +17,7 @@
 #   scripts/release-ready.ps1 -WithE2E        # + p0-accept + compare-models
 #   scripts/release-ready.ps1 -WithCase       # + case-accept (真开记事本，桌面专用)
 #   scripts/release-ready.ps1 -WithGen        # + gen-accept（生成骨架并跑通，桌面专用）
+#   scripts/release-ready.ps1 -WithCover      # + cover-accept（标注基线覆盖率 ≥80%，桌面专用）
 #   scripts/release-ready.ps1 -SkipCoverage   # fast path while iterating
 #   scripts/release-ready.ps1 -SkipSite        # skip the dashboard's browser tests
 #   scripts/release-ready.ps1 -SkipReplay -SkipSite -NoStore   # headless CI (no desktop/browser/db)
@@ -24,6 +25,7 @@ param(
   [switch]$WithE2E,
   [switch]$WithCase,
   [switch]$WithGen,
+  [switch]$WithCover,
   [switch]$SkipCoverage,
   [switch]$SkipSite,
   [switch]$SkipReplay,
@@ -94,6 +96,11 @@ if ($WithCase) {
 # 生成器门禁：骨架必须"可解析 + 可执行"——生成出来跑不通的用例只是文本。
 if ($WithGen) {
   Invoke-Gate "gen" "scripts/gen-accept.ps1" @()
+}
+
+# 标注基线覆盖率：分母来自 tests/samples/notepad_screens.md，不是"这次采到多少节点"
+if ($WithCover) {
+  Invoke-Gate "cover" "scripts/cover-accept.ps1" @()
 }
 
 Write-Output ""

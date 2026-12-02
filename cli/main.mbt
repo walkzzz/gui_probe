@@ -12,6 +12,7 @@ fn usage() -> Unit {
   println("  explore  收敛后采集并输出可比对模型（参数：输出文件路径）")
   println("  case     跑用例文件（参数：用例路径 [报告路径]）")
   println("  gen      从真实快照生成用例骨架（参数：输出路径 [snapshot.json]）")
+  println("  cover    按标注基线算覆盖率（参数：基线 md [报告路径] [snapshot.json]）")
   println("  version  打印版本（来自 moon.mod，单一真源）")
   println("  help     本帮助")
 }
@@ -442,6 +443,78 @@ fn cmd_gen(out_path : String, snap_path : String) -> Unit {
 }
 
 ///|
+/// cover：按 `tests/samples/notepad_screens.md` 的标注分母算覆盖率。
+/// 先开一个新标签页——S001 是"空白页（新建）"，拿脏窗口统计出来的数没有意义。
+fn cmd_cover(baseline_path : String, out_path : String, snap_path : String) -> Unit {
+  let md = @core.read_text_file(baseline_path)
+  if md.is_empty() {
+    println("基线读不到或为空: \{baseline_path}")
+    return
+  }
+  let baseline = @core.parse_baseline(md)
+  println(
+    "基线条目=\{baseline.items.length()} 页面=\{baseline.pages} 不可判定=\{baseline.skipped.length()}",
+  )
+  let cfg = @shared.SessionConfig::default()
+  let session = match @core.Session::open(cfg) {
+    Ok(s) => s
+    Err(e) => {
+      println("open 失败: \{e}")
+      return
+    }
+  }
+  let pid = match session.launch(notepad_exe(), "[]", "") {
+    Ok(p) => p
+    Err(e) => {
+      println("launch 失败: \{e}")
+      return
+    }
+  }
+  match session.bind(pid, cfg.bind_timeout_ms) {
+    Ok(_) => ()
+    Err(e) => {
+      println("bind 失败: \{e}")
+      return
+    }
+  }
+  match session.locate(@shared.LocatorKind::AutomationId, "AddButton") {
+    Ok(r) =>
+      match session.invoke(r) {
+        Ok(_) => println("新建标签页: 已点击")
+        Err(e) => println("新建标签页失败: \{e}（按当前界面统计）")
+      }
+    Err(e) => println("找不到 AddButton: \{e}（按当前界面统计）")
+  }
+  let settle_out = @core.settle(fn() {
+    match session.snapshot(6, true) {
+      Ok(s) => @core.model_wire(s)
+      Err(_) => ""
+    }
+  }, @core.WaitOpts::fast())
+  if settle_out.timed_out {
+    println("警告: 统计前等稳超时（\{settle_out.waited_ms}ms）")
+  }
+  match session.snapshot(6, true) {
+    Ok(snap) => {
+      let st = @core.evaluate(baseline, snap)
+      let body = st.wire() + "\n"
+      let ok = @core.write_text_file(out_path, body)
+      println("报告写入 \{out_path}：\{if ok { "OK" } else { "FAIL" }}")
+      if !snap_path.is_empty() {
+        let raw_ok = @core.write_text_file(snap_path, @core.model_wire(snap))
+        println("快照写入 \{snap_path}：\{if raw_ok { "OK" } else { "FAIL" }}")
+      }
+      println(st.wire())
+      for m in st.misses {
+        println("  " + m)
+      }
+      session.release(session.root_ref())
+    }
+    Err(e) => println("采快照失败: \{e}")
+  }
+}
+
+///|
 fn main {
   let argv = @env.args()
   let cmd = if argv.length() > 1 {
@@ -494,6 +567,23 @@ fn main {
         ""
       }
       cmd_gen(argv[2], snap_path)
+    }
+    "cover" => {
+      if argv.length() < 3 {
+        println("用法: cli cover <baseline.md> [out.txt] [snapshot.json]")
+        return
+      }
+      let out = if argv.length() > 3 {
+        argv[3]
+      } else {
+        "draft/cover.txt"
+      }
+      let snap_path = if argv.length() > 4 {
+        argv[4]
+      } else {
+        ""
+      }
+      cmd_cover(argv[2], out, snap_path)
     }
     "case" => {
       if argv.length() < 3 {

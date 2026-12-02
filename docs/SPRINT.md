@@ -129,7 +129,7 @@ Sprint 2 风险：
 | 生成器自检 | 生成文本必须能被 `parse_case` 读回 | 完成 |
 | 覆盖率 | 快照内可交互覆盖率（易变节点不计入分母） | 完成（真机 17/17 = 100%） |
 | 门禁 | `gen-accept`：`coverage=100%` + 骨架作为用例跑通（`failed=0 uncertain=0`） | 完成（17 步全过） |
-| 标注基线覆盖率（P5 DoD） | 按 `tests/samples/notepad_screens.md` 分母 ≥80% | 未开始（需解析标注表并与快照对齐） |
+| 标注基线覆盖率（P5 DoD） | 按 `tests/samples/notepad_screens.md` 分母 ≥80% | 完成：22/22 命中（100%），`-WithCover` 卡 80% |
 
 Sprint 3 风险：
 

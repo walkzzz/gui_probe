@@ -13,7 +13,7 @@
 | P2 | 探索器 MVP | `core/explore.mbt`：BFS + 去重 + `hide_offscreen` + 截断策略；节点分类（可点/可编辑/可选中/容器） | 记事本一次探索产出稳定模型（同版本两次采集，归一化后逐字节一致） | 未开始 |
 | P3 | CLI 与用例 | `gui-probe case run/record`、YAML/MoonBit 双写用例格式、断言集（存在/属性/文本/无变化） | 3 个用例（打开输入写值、切换标签、关闭）可一条命令跑完并出 JSON 报告 | 未开始 |
 | P4 | 快照与差异 | 快照归一化（删 stats/重编号 ref/相对路径/浮点 2 位/键排序）+ `act_and_diff` 原子动作 | 同一动作前后快照 diff 稳定；不可判定的动作标 `uncertain` 而非重放 | 未开始 |
-| P5 | 生成器 | 从模型生成用例骨架；覆盖率按 `tests/samples/notepad_screens.md` 分母计算 | 标注基线覆盖率 ≥ 80%（排除 external） | 首版：骨架可生成、可解析、可跑通，快照内可交互覆盖率 100%；**标注基线分母尚未接入**，DoD 未完全达成 |
+| P5 | 生成器 | 从模型生成用例骨架；覆盖率按 `tests/samples/notepad_screens.md` 分母计算 | 标注基线覆盖率 ≥ 80%（排除 external） | 完成：骨架可生成/可跑通；标注基线 22/22 命中（100%），门禁 -WithCover；口径边界见 `docs/COVER.md`（内容断言未自动执行） |
 | P6 | 桌面端 | `frontend`：窗口树视图、采集按钮、diff 视图；`backend` 以本地 API 暴露（Token/Origin 校验 + 审计） | 能在面板里点开记事本、采集、看 diff | 未开始 |
 | P7 | MCP | `mcp`：stdio 优先 + Streamable HTTP；`uia_act_and_diff` 等复合 tool；只允许指向编译产物 exe | MCP 客户端能完成"采集→定位→动作→diff"一轮 | 未开始 |
 | P8 | 加固 | 危险控件状态感知、`wait.mbt` 收敛裸 sleep、lint 规则、GPU/DPI 缩放、长时稳定性 | 8 小时连续跑不掉句柄、内存增长 < 5% | 未开始 |

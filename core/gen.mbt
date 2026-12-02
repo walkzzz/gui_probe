@@ -46,6 +46,9 @@ fn volatile_node(n : NodeView) -> Bool {
   n.name.contains("已修改") ||
   n.name.contains("未修改") ||
   n.name.contains("个字符") ||
+  // 标签页关闭按钮只在悬停/可关闭的标签上出现，换个实例就没了：
+  // 给它生成 exists 就是生成一条必红断言。
+  n.automation_id == "CloseButton" ||
   (n.control_type == "TabItem" && n.automation_id.is_empty())
 }
 

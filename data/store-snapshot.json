@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "exported_at": "2026-12-02T12:57:20Z",
+  "exported_at": "2026-12-02T13:17:10Z",
   "db": "data/gui_probe.db",
   "counts": {
-    "runs": 29,
-    "gates": 219,
-    "artifacts": 91
+    "runs": 31,
+    "gates": 243,
+    "artifacts": 99
   },
   "runs": [
     {
@@ -413,6 +413,34 @@
       "total": 0,
       "passed": 0,
       "summary": "release-ready: 11 gates, 0 failed"
+    },
+    {
+      "id": 30,
+      "run_uid": "20261202T211540-release-ready-2e63e70",
+      "stage": "release-ready",
+      "git_commit": "2e63e70",
+      "git_dirty": 1,
+      "host": "CHINAMI-LICJBPU",
+      "started_at": "2026-12-02T21:15:40+08:00",
+      "finished_at": "2026-12-02T21:15:40+08:00",
+      "status": "fail",
+      "total": 0,
+      "passed": 0,
+      "summary": "release-ready: 12 gates, 1 failed"
+    },
+    {
+      "id": 31,
+      "run_uid": "20261202T211710-release-ready-2e63e70",
+      "stage": "release-ready",
+      "git_commit": "2e63e70",
+      "git_dirty": 1,
+      "host": "CHINAMI-LICJBPU",
+      "started_at": "2026-12-02T21:17:10+08:00",
+      "finished_at": "2026-12-02T21:17:10+08:00",
+      "status": "pass",
+      "total": 0,
+      "passed": 0,
+      "summary": "release-ready: 12 gates, 0 failed"
     }
   ],
   "gates": [
@@ -1948,6 +1976,174 @@
       "passed": 1,
       "detail": "",
       "ts": "2026-12-02T20:57:20+08:00"
+    },
+    {
+      "run_id": 30,
+      "name": "deny-warn",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "name": "version",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "name": "sleep",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "name": "md-links",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "name": "bridge",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "name": "tests",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "name": "coverage",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "name": "site",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "name": "replay",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "name": "case",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "name": "gen",
+      "passed": 0,
+      "detail": "",
+      "ts": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "name": "cover",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 31,
+      "name": "deny-warn",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "name": "version",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "name": "sleep",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "name": "md-links",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "name": "bridge",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "name": "tests",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "name": "coverage",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "name": "site",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "name": "replay",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "name": "case",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "name": "gen",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "name": "cover",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-02T21:17:10+08:00"
     }
   ],
   "artifacts": [
@@ -2678,6 +2874,70 @@
       "bytes": 3108,
       "sha256": "47d31421f6675fa766b980bae7930e494d301c59d305d68866c502df5e9f8fc0",
       "created_at": "2026-12-02T20:57:20+08:00"
+    },
+    {
+      "run_id": 30,
+      "kind": "wire",
+      "path": "draft/_gates/coverage.txt",
+      "bytes": 434,
+      "sha256": "29d29eed0dbe50356a62fe7ea97e328d6dfe3d237a880241b19e2d63cfd0e781",
+      "created_at": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "kind": "report",
+      "path": "tests/golden/p0-report.json",
+      "bytes": 1262,
+      "sha256": "d3c97766d7f54aaab146c880b4c6f9a0d1f096f403bd88ff06722a7150d5c348",
+      "created_at": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "kind": "wire",
+      "path": "draft/_p1/compare/run_a.txt",
+      "bytes": 3108,
+      "sha256": "47d31421f6675fa766b980bae7930e494d301c59d305d68866c502df5e9f8fc0",
+      "created_at": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 30,
+      "kind": "wire",
+      "path": "draft/_p1/compare/run_b.txt",
+      "bytes": 3108,
+      "sha256": "47d31421f6675fa766b980bae7930e494d301c59d305d68866c502df5e9f8fc0",
+      "created_at": "2026-12-02T21:15:40+08:00"
+    },
+    {
+      "run_id": 31,
+      "kind": "wire",
+      "path": "draft/_gates/coverage.txt",
+      "bytes": 434,
+      "sha256": "29d29eed0dbe50356a62fe7ea97e328d6dfe3d237a880241b19e2d63cfd0e781",
+      "created_at": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "kind": "report",
+      "path": "tests/golden/p0-report.json",
+      "bytes": 1262,
+      "sha256": "d3c97766d7f54aaab146c880b4c6f9a0d1f096f403bd88ff06722a7150d5c348",
+      "created_at": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "kind": "wire",
+      "path": "draft/_p1/compare/run_a.txt",
+      "bytes": 3108,
+      "sha256": "47d31421f6675fa766b980bae7930e494d301c59d305d68866c502df5e9f8fc0",
+      "created_at": "2026-12-02T21:17:10+08:00"
+    },
+    {
+      "run_id": 31,
+      "kind": "wire",
+      "path": "draft/_p1/compare/run_b.txt",
+      "bytes": 3108,
+      "sha256": "47d31421f6675fa766b980bae7930e494d301c59d305d68866c502df5e9f8fc0",
+      "created_at": "2026-12-02T21:17:10+08:00"
     }
   ]
 }

@@ -26,8 +26,8 @@ _build\native\debug\build\cli\cli.exe gen draft\skeleton.txt draft\snapshot.txt
 定位器规则：有 `automation_id` 用 `auto=`；否则退化为 `ct=<类型> name="<名字>"`。
 名字里的双引号换成单引号（DSL 不支持转义，宁可改字也不产生歧义）。
 
-**跳过易变节点**：名字由文档内容派生的（含"已修改 / 未修改 / 个字符"）和无 `automation_id`
-的 `TabItem`，一律不生成。它们在 `set` 之后必然改名，给它们生成 `exists` 就是生成一条必红的断言。
+**跳过易变节点**：名字由文档内容派生的（含"已修改 / 未修改 / 个字符"）、无 `automation_id`
+的 `TabItem`、以及只在悬停时出现的 `CloseButton`，一律不生成。它们在 `set` 之后必然改名，给它们生成 `exists` 就是生成一条必红的断言。
 
 ## 覆盖率口径（重要）
 
