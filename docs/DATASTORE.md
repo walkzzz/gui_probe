@@ -34,6 +34,8 @@ python scripts\store_artifacts.py --db data/gui_probe.db --stage gates `
   --report tests/golden/p0-report.json
 ```
 
+`scripts\release-ready.ps1` 每次跑完都会自动入库一行（stage=`release-ready`，带 8 条门禁结论、HEAD 提交号），并把**当次落盘成果一起入库**：`draft/_gates/coverage.txt`、`tests/golden/p0-report.json`、`draft/_p1/compare/run_a.txt`、`run_b.txt`。也就是说"发布的证据链"= 一行 run + 这些 artifact，不用再手工补。
+
 ## 3. 读取
 
 直接 SQL：

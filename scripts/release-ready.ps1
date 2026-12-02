@@ -61,6 +61,7 @@ foreach ($r in $gates) {
 }
 
 # 每次发布检查都入库，便于回溯"哪个版本在哪个门禁上退化了"
+# 落盘成果（覆盖率摘要 / p0 报告 / 模型 wire）一并入库，不留只存在于磁盘的证据
 $py = (Get-Command python -ErrorAction SilentlyContinue).Source
 if ($py) {
   $argv = @("scripts/store_artifacts.py", "--db", "data/gui_probe.db",
@@ -71,6 +72,16 @@ if ($py) {
     if ($r.ok) { $argv += @("--gate", ("{0}=PASS" -f $r.name)) }
     else { $argv += @("--gate", ("{0}=FAIL" -f $r.name)) }
   }
+  $artifacts = @(
+    "draft/_gates/coverage.txt",
+    "tests/golden/p0-report.json",
+    "draft/_p1/compare/run_a.txt",
+    "draft/_p1/compare/run_b.txt"
+  )
+  foreach ($a in $artifacts) {
+    if (Test-Path $a) { $argv += @("--artifact", $a) }
+  }
+  $argv += @("--log", ("INFO:release-ready HEAD {0}" -f (git rev-parse --short HEAD)))
   & $py @argv | Out-Null
 }
 
