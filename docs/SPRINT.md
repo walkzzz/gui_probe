@@ -73,15 +73,15 @@ Sprint 1 DoD：
 覆盖率基线（`moon test --enable-coverage --target native --no-parallelize` 之后 `moon coverage report -f summary`）：
 
 ```
-core\session.mbt: 88/126   core\explore.mbt: 48/55    core\replay.mbt: 149/248
-core\fake.mbt: 71/89      core\model.mbt: 74/78      core\snapshot.mbt: 75/107
-core\uia.mbt: 24/54       shared\dto.mbt: 55/59       core\bridge.mbt: 0/24
-core\locator.mbt: 全绿    cli\main.mbt: 0/192
+core\session.mbt: 88/126   core\explore.mbt: 48/55    core\replay.mbt: 207/256
+core\fake.mbt: 81/89      core\model.mbt: 74/78      core\snapshot.mbt: 75/107
+core\uia.mbt: 24/57       shared\dto.mbt: 55/59       core\bridge.mbt: 0/24
+core\locator.mbt: 全绿    cli\main.mbt: 0/269
 Total: 745/1220 = 61.1%
 ```
 
 阈值 55：`bridge.mbt` 的 0/24 是真桥闭包（执行即碰 COM，只能靠端到端门禁）；
-`cli` 仍是 0（参数解析/打印，优先级低）；回放 CLI 驱动待做（R3.1）。
+`cli` 仍是 0（参数解析/打印，优先级低，靠端到端与回放验收兜住）；回放 CLI 驱动已在 0.1.4 落地并有 `replay` 门禁。
 
 ## Sprint 2（第 2–3 周）：用例内核 + 快照差异
 
