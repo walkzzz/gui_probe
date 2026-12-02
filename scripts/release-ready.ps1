@@ -15,11 +15,13 @@
 # Usage:
 #   scripts/release-ready.ps1                 # gates 1-6c (incl. bridge + site + replay)
 #   scripts/release-ready.ps1 -WithE2E        # + p0-accept + compare-models
+#   scripts/release-ready.ps1 -WithCase       # + case-accept (真开记事本，桌面专用)
 #   scripts/release-ready.ps1 -SkipCoverage   # fast path while iterating
 #   scripts/release-ready.ps1 -SkipSite        # skip the dashboard's browser tests
 #   scripts/release-ready.ps1 -SkipReplay -SkipSite -NoStore   # headless CI (no desktop/browser/db)
 param(
   [switch]$WithE2E,
+  [switch]$WithCase,
   [switch]$SkipCoverage,
   [switch]$SkipSite,
   [switch]$SkipReplay,
@@ -79,6 +81,12 @@ if ($SkipReplay) {
 if ($WithE2E) {
   Invoke-Gate "p0-accept" "scripts/p0-accept.ps1" @()
   Invoke-Gate "compare-models" "scripts/compare-models.ps1" @()
+}
+
+# 用例门禁：一个正向用例必须全过，一个反例必须红。没有反例的"全绿"不算证据。
+# 需要真实桌面（会开记事本），所以默认不跑，CI 也不跑，用 -WithCase 显式开启。
+if ($WithCase) {
+  Invoke-Gate "case" "scripts/case-accept.ps1" @()
 }
 
 Write-Output ""

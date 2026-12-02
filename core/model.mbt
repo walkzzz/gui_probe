@@ -51,6 +51,49 @@ pub fn role_of(control_type : String, class_name : String) -> Role {
 }
 
 ///|
+fn is_digit_char(c : Char) -> Bool {
+  c >= '0' && c <= '9'
+}
+
+///|
+/// 名字里的"天然抖动"要屏蔽，否则每次采集都报 changed：
+///   - 前导 `*`：编辑器/记事本的"已修改"标记；
+///   - 状态栏式 `第 N 行，第 N 列`：光标一动就变；
+///   - 时间式（含 `:` 且有数字）：时钟、耗时、时间戳。
+/// 只在这两类形状上把数字折叠成 `#`，普通名字（含数字但不带行列/时间形状）原样保留。
+pub fn normalize_name(name : String) -> String {
+  let stripped = match name.get_char(0) {
+    Some('*') => name[1:].to_owned()
+    _ => name
+  }
+  let mut has_digit = false
+  for ch in stripped {
+    if is_digit_char(ch) {
+      has_digit = true
+    }
+  }
+  let status_like = stripped.contains("行") && stripped.contains("列")
+  let time_like = stripped.contains(":") && has_digit
+  if !status_like && !time_like {
+    return stripped
+  }
+  let sb = StringBuilder()
+  let mut in_run = false
+  for ch in stripped {
+    if is_digit_char(ch) {
+      if !in_run {
+        sb.write_char('#')
+        in_run = true
+      }
+    } else {
+      in_run = false
+      sb.write_char(ch)
+    }
+  }
+  sb.to_string()
+}
+
+///|
 /// 节点一行 wire：`e12|edit|Document|文本编辑器|RichEditD2DPT|-|l,t,r,b`
 pub fn node_wire(n : NodeView, model_id : String) -> String {
   model_id + "|" + node_body(n)
@@ -65,7 +108,7 @@ pub fn node_body(n : NodeView) -> String {
   "|" +
   n.control_type +
   "|" +
-  n.name +
+  normalize_name(n.name) +
   "|" +
   n.class_name +
   "|" +

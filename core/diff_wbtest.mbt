@@ -58,7 +58,7 @@ test "diff：新增子节点只报一条 added" {
   inspect(d.is_empty(), content="false")
   inspect(
     d.wire(),
-    content="diff nodes=1->2 added=1 removed=0 changed=0\n+ Window|name=无标题 - Notepad#0/Document|auto=AutoDoc#0 | edit|Document|文本编辑器|RichEditD2DPT|AutoDoc|0,30,400,280\n",
+    content="diff nodes=1->2 added=1 removed=0 changed=0\n+ Window|class=Notepad#0/Document|auto=AutoDoc#0 | edit|Document|文本编辑器|RichEditD2DPT|AutoDoc|0,30,400,280\n",
   )
 }
 
@@ -72,7 +72,7 @@ test "diff：移除子节点只报一条 removed" {
   inspect(d.removed.length(), content="1")
   inspect(
     d.removed[0].key,
-    content="Window|name=无标题 - Notepad#0/Document|auto=AutoDoc#0",
+    content="Window|class=Notepad#0/Document|auto=AutoDoc#0",
   )
 }
 
@@ -86,7 +86,7 @@ test "diff：有 automation_id 的节点改名只报 changed" {
   let d = diff_models(dsnap(before, 2), dsnap(after, 2))
   inspect(d.added.length() + d.removed.length(), content="0")
   inspect(d.changed.length(), content="1")
-  inspect(d.changed[0].key, content="Window|name=无标题 - Notepad#0/Document|auto=AutoDoc#0")
+  inspect(d.changed[0].key, content="Window|class=Notepad#0/Document|auto=AutoDoc#0")
   inspect(
     d.changed[0].before.contains("文本编辑器"),
     content="true",
@@ -106,8 +106,8 @@ test "diff：同级插入别的节点，不牵连原有节点的身份键" {
   inspect(d.removed.length(), content="0")
   inspect(d.changed.length(), content="0")
   inspect(d.added.length(), content="2")
-  inspect(d.added[0].key, content="Window|name=无标题 - Notepad#0/Text|auto=Status#0")
-  inspect(d.added[1].key, content="Window|name=无标题 - Notepad#0/Document|auto=AutoDoc#0")
+  inspect(d.added[0].key, content="Window|class=Notepad#0/Text|auto=Status#0")
+  inspect(d.added[1].key, content="Window|class=Notepad#0/Document|auto=AutoDoc#0")
 }
 
 ///|
@@ -122,7 +122,31 @@ test "diff：同键兄弟靠序号区分，删一个不换别人的键" {
   inspect(d.removed.length(), content="1")
   inspect(
     d.removed[0].key,
-    content="Window|name=无标题 - Notepad#0/Button|name=取消#0",
+    content="Window|class=Notepad#0/Button|name=取消#0",
   )
   inspect(d.added.length(), content="0")
+}
+
+///|
+test "diff：根标题变了只报 changed，不重键整棵树" {
+  let before = dnotepad()
+  before.children.push(ddoc())
+  let after = dnode("Window", "*hello - Notepad", "Notepad", "", 0, (0, 0, 400, 300))
+  after.children.push(ddoc())
+  let d = diff_models(dsnap(before, 2), dsnap(after, 2))
+  inspect(d.added.length(), content="0")
+  inspect(d.removed.length(), content="0")
+  inspect(d.changed.length(), content="1")
+}
+
+///|
+test "diff：状态栏 / 时间戳类名字的数字折叠后不报变化" {
+  let before = dnotepad()
+  before.children.push(dnode("StatusBar", "第 1 行，第 3 列", "StatusBar", "", 1, (0, 280, 400, 300)))
+  before.children.push(dnode("Text", "时间 12:00:01", "TextBlock", "", 1, (0, 0, 100, 20)))
+  let after = dnotepad()
+  after.children.push(dnode("StatusBar", "第 2 行，第 9 列", "StatusBar", "", 1, (0, 280, 400, 300)))
+  after.children.push(dnode("Text", "时间 12:00:37", "TextBlock", "", 1, (0, 0, 100, 20)))
+  let d = diff_models(dsnap(before, 3), dsnap(after, 3))
+  inspect(d.is_empty(), content="true")
 }

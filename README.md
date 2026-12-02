@@ -136,6 +136,7 @@ nodes=14 truncated=false depth=2 capped=true weak=4
 ```powershell
 scripts\release-ready.ps1              # 9 个门禁：deny-warn / version / sleep / md-links / bridge / tests / coverage / site / replay
 scripts\release-ready.ps1 -WithE2E     # 再加 p0-accept + compare-models
+scripts\release-ready.ps1 -WithCase    # 再加 case-accept：正向用例必须全过 + 反例必须红
 scripts\release-ready.ps1 -SkipCoverage
 scripts\release-ready.ps1 -SkipSite             # 跳过页面测试（没有 node 的机器）
 scripts\release-ready.ps1 -SkipReplay -SkipSite -NoStore   # 无桌面/无浏览器的 CI 用：跳过回放、页面测试与入库

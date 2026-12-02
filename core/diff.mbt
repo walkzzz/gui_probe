@@ -29,8 +29,13 @@ pub struct ModelDiff {
 
 ///|
 fn seg_of(n : NodeView) -> String {
+  // 根窗口的身份用 class，不用标题：记事本一编辑标题就从"无标题 - Notepad"
+  // 变成"*xxx - Notepad"，用标题当键会把整棵树重键成 +N/-N。
+  if n.depth == 0 {
+    return n.control_type + "|class=" + n.class_name
+  }
   let id = if n.automation_id.is_empty() {
-    "name=" + n.name
+    "name=" + normalize_name(n.name)
   } else {
     "auto=" + n.automation_id
   }

@@ -106,13 +106,16 @@ Total: 745/1220 = 61.1%
 
 | 任务 | 状态 | 实证 |
 | --- | --- | --- |
-| 快照 diff（身份键） | 完成 | `core/diff.mbt`：以 `control_type + auto/name + 兄弟序号` 的路径做身份键，同级插入不牵连；6 条单测，单测总数 51→57 |
-| 用例格式定稿 | 完成 | 主格式定为**文本 DSL**（一行一动作，`key=value` + 双引号字符串），解析器 `core/case.mbt`；11 条解析/断言单测，错误带行号 |
+| 快照 diff（身份键） | 完成 | `core/diff.mbt`：以 `control_type + auto/name + 兄弟序号` 的路径做身份键，同级插入不牵连；8 条单测，单测总数 51→57 |
+| 用例格式定稿 | 完成 | 主格式定为**文本 DSL**（一行一动作，`key=value` + 双引号字符串），解析器 `core/case.mbt`；12 条解析/断言单测，错误带行号 |
 | assert 集 / `act_and_diff` / `case run` | 完成（首版） | 断言 5 类：exists / absent / attr / text / value（ValuePattern）+ same（步内 diff 为空）；`core/case_run.mbt` 同一进程内完成"采快照→动作→等稳→再采→diff"；CLI `case` 真跑 `cases/notepad_type.txt` 2/2 PASS |
+| 归一化 + `uncertain` | 完成 | `normalize_name` 折叠"前导 `*` / 第 N 行第 N 列 / 时间串"；根身份键改按 class，编辑后 diff 由 +36/-37 收到 +2/-2；等稳超时标 `UNCERTAIN`，`ok()` 判否且不重放 |
+| `case` 门禁 | 完成（可选） | `scripts\case-accept.ps1`：正向 2/2 PASS + 反例必须 FAIL；`release-ready -WithCase` 接入，默认不跑（需真桌面） |
 
 Sprint 2 风险：
 
-- diff 的"稳定"是相对的：状态栏字符数、时间戳类文本会天然抖动，必须在归一化阶段按类型屏蔽（列入 `tests/fixtures/normalize-rules.md`）。
+- diff 的"稳定"是相对的：归一化目前只覆盖三类已知抖动（前导 `*`、行/列、时间串），
+  新增抖动形态必须补进 `normalize_name` 并用单测钉住，否则会以 changed 噪声出现。
 - 键盘输入回退在 STA 线程里容易被输入队列串扰，需要独立线程 + `SendInput` 并校验焦点。
 
 ## Sprint 3+（后续）

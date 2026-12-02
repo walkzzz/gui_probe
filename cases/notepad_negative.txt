@@ -1,0 +1,6 @@
+# 反例：证明断言真的会红。case-accept 要求这条**必须 FAIL**，
+# 否则"全绿"就可能是断言根本没生效。
+case 反例：断言必须能红
+
+set ct=Document text "gui-probe negative case"
+expect absent ct=Document

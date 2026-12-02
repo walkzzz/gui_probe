@@ -16,6 +16,8 @@ pub struct StepReport {
   added : Int
   removed : Int
   changed : Int
+  /// 等稳超时：界面在超时前没连续两次一致。此时断言结果不可信，但动作**绝不重放**。
+  uncertain : Bool
 }
 
 ///|
@@ -31,8 +33,20 @@ pub fn CaseReport::passed(self : CaseReport) -> Int {
 }
 
 ///|
+pub fn CaseReport::uncertain(self : CaseReport) -> Int {
+  let mut n = 0
+  for s in self.steps {
+    if s.uncertain {
+      n = n + 1
+    }
+  }
+  n
+}
+
+///|
+/// 严格口径：有失败或有"不确定"都不算过——不确定等于"不知道界面停没停"。
 pub fn CaseReport::ok(self : CaseReport) -> Bool {
-  self.failed == 0
+  self.failed == 0 && self.uncertain() == 0
 }
 
 ///|
@@ -68,14 +82,14 @@ fn resolve_target(
 
 ///|
 /// 等稳只看"模型序列"是否连续两次一致，不看时间；返回值给报告做证据。
-fn settle_after(session : Session, opts : WaitOpts) -> (Int, Int) {
+fn settle_after(session : Session, opts : WaitOpts) -> (Int, Int, Bool) {
   let out = settle(fn() {
     match session.snapshot(6, true) {
       Ok(s) => model_wire(s)
       Err(_) => ""
     }
   }, opts)
-  (out.waited_ms, out.polls)
+  (out.waited_ms, out.polls, out.timed_out)
 }
 
 ///|
@@ -141,7 +155,7 @@ pub fn run_case(
       Act::Wait(_) => Ok(())
     }
     // 即使动作失败也走一遍等稳：界面可能已经动了一半，报告要能看出"动到哪"
-    let (waited_ms, polls) = if step.act is Act::Wait(ms) {
+    let (waited_ms, polls, timed_out) = if step.act is Act::Wait(ms) {
       let sub = { timeout_ms: ms, interval_ms: 100, stable_n: 2, clock: WaitClock::real() }
       settle_after(session, sub)
     } else {
@@ -189,6 +203,9 @@ pub fn run_case(
         }
       }
     }
+    if timed_out && detail.is_empty() {
+      detail = "等稳超时：界面可能仍在变化，断言结果不可信"
+    }
     if !ok {
       failed = failed + 1
       stop = true
@@ -205,6 +222,7 @@ pub fn run_case(
       added: d.added.length(),
       removed: d.removed.length(),
       changed: d.changed.length(),
+      uncertain: timed_out,
     })
   }
   Ok({ name: c.name, steps, failed })
@@ -215,9 +233,16 @@ pub fn run_case(
 pub fn CaseReport::text(self : CaseReport) -> String {
   let sb = StringBuilder()
   sb.write_string("case \"" + self.name + "\" steps=" + self.steps.length().to_string())
-  sb.write_string(" passed=" + self.passed().to_string() + " failed=" + self.failed.to_string() + "\n")
+  sb.write_string(
+    " passed=" + self.passed().to_string() + " failed=" + self.failed.to_string() +
+    " uncertain=" + self.uncertain().to_string() + "\n",
+  )
   for s in self.steps {
-    let mark = if s.ok { "PASS" } else { "FAIL" }
+    let mark = if s.ok {
+      if s.uncertain { "UNCERTAIN" } else { "PASS" }
+    } else {
+      "FAIL"
+    }
     sb.write_string(
       "  [" + mark + "] " + s.index.to_string() + ". " + s.action +
       " nodes=" + s.nodes_before.to_string() + "->" + s.nodes_after.to_string() +

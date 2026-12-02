@@ -76,3 +76,21 @@ test "case run：动作失败进报告，原因原样带出" {
     Err(e) => abort("执行失败: " + e)
   }
 }
+
+///|
+test "case run：等稳超时标 uncertain，结论不算过且不重放动作" {
+  let (s, st) = cfake([ctree("文本编辑器")], "x")
+  let c = cparse("case 超时\nset ct=Document text \"x\"\nexpect exists ct=Document\n")
+  // timeout=0：一次探测都不等，确定性地不给"连续两次一致"的机会
+  let opts = { timeout_ms: 0, interval_ms: 10, stable_n: 2, clock: TestClock::new().clock() }
+  match run_case(s, c, opts) {
+    Ok(r) => {
+      inspect(r.steps[0].uncertain, content="true")
+      inspect(r.ok(), content="false")
+      inspect(r.uncertain(), content="1")
+      inspect(r.text().contains("UNCERTAIN"), content="true")
+      inspect(st.count("set_value"), content="1")
+    }
+    Err(e) => abort("执行失败: " + e)
+  }
+}

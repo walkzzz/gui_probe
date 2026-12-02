@@ -70,11 +70,14 @@ expect same
 
 动作失败与断言失败都**立即停止**该用例（后续步骤的界面状态已不可信），报告保留已执行步骤。
 
+**等稳超时 = `uncertain`**：超时前没等到"连续两次一致"，说明界面可能还在动。此时断言照做，但该步标
+`UNCERTAIN`，且 `CaseReport::ok()` 判否——"不知道停没停"不能算过。动作绝不因为超时而重放。
+
 ## 报告格式
 
 ```
-case "记事本输入与稳定" steps=2 passed=2 failed=0
-  [PASS] 1. set ct=Document text="gui-probe case ok" nodes=37->36 diff=+36/-37/~0 wait=390ms/3polls | value "gui-probe case ok" 命中; attr cls=RichEditD2DPT
+case "记事本输入与稳定" steps=2 passed=2 failed=0 uncertain=0
+  [PASS] 1. set ct=Document text="gui-probe case ok" nodes=36->36 diff=+2/-2/~2 wait=422ms/3polls | value "gui-probe case ok" 命中; attr cls=RichEditD2DPT
   [PASS] 2. wait 800 nodes=36->36 diff=+0/-0/~0 wait=234ms/2polls
 ```
 
@@ -89,5 +92,7 @@ case "记事本输入与稳定" steps=2 passed=2 failed=0
 - 坐标变化一律算 `changed`，暂不做归一化（状态栏字符数、时间戳类文本的屏蔽在 Sprint 2 风险清单里）。
 - 单实例 SUT（Win11 记事本会把新文档并入已有进程）：`bind` 以"launch 后**新出现的窗口**"为准，
   pid 与 hwnd 任一为新增即可，因此已有记事本开着也能跑到新开的那个窗口/标签，不会劫持旧窗口。
-- `case` 还没有独立发布门禁：真开记事本的用例不能进 CI，当前靠本地 `scripts\release-ready.ps1`
-  与手工实跑留证。
+- `case` 的门禁是**可选**的 `scripts\case-accept.ps1`（`release-ready -WithCase` 开启）：正向用例必须
+  2/2 全过，**反例用例必须 FAIL**——跑不出红的断言不算证据。它要真开记事本，因此不进 CI。
+- 编辑后的 diff 仍会有少量噪声（标签页标题、状态文字这类无 automation_id 的节点会改名），
+  根窗口已改为按 class 认身份，不再整棵树重键。
