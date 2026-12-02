@@ -51,6 +51,20 @@ Sprint 1 DoD：
 3. 连续两次探索的归一化模型 diff 为空。
 4. 全仓 `grep sleep` 只命中 `core/wait.mbt`。
 
+### Sprint 1 进度（2026-12-02 实测）
+
+| 日 | 状态 | 实证 |
+| --- | --- | --- |
+| D1 | 完成 | `core/wait.mbt` 落地：`now_ms/sleep_ms/wait_until/settle/wait_note`；`uia_stub.c` 的 `gpw_sleep/gpw_ticks` 是唯一睡眠出口；`explore` 实测 `stable in 250ms / 2 polls` |
+| D2 | 完成（回退未单独验证） | `native/uia_bridge/src/input.rs`：Value 失败→`set_focus`+`{CTRL}a`+`{DEL}`+`send_text`；记事本仍走 Value 路径，键盘路径尚无用例触发 |
+| D3 | 完成（去重/`max_nodes` 未做） | `core/explore.mbt` 先 `settle`（节点数+根类型+根名）再采集；实测 45 节点 `truncated=false` |
+| D4 | 部分 | `core/model.mbt::role_of` 五类角色（click/edit/box/text/?）；`weak` 标记未做 |
+| D5 | 完成（用文本 wire，不是 JSON） | `model_wire`：DFS 前序 + `e0..en` 重编号 + 固定字段序；一次 explore 输出 2904 字节 |
+| D6 | 待做 | `scripts/compare-models.ps1` 未写 |
+| D7 | 部分 | README/`docs/DATASTORE.md` 已补探索器与成果库用法 |
+
+额外落地（原计划外）：`scripts/store_artifacts.py` + `store-artifacts.ps1` + `query_store.py` + `dbx_mcp_probe.py`，把验收报告/模型/门禁/日志写进 `data/gui_probe.db`，并已注册为 DBX 连接 `gui-probe store`，DBX MCP 查询实测 2 行 1ms。
+
 ## Sprint 2（第 2–3 周）：用例内核 + 快照差异
 
 目标：`case run` 能跑 3 个真实用例，动作前后有稳定 diff。

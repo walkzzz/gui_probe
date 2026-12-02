@@ -9,6 +9,7 @@ pub struct NodeView {
   automation_id : String
   depth : Int
   enabled : Bool
+  bounds : @shared.Rect
   children : Array[NodeView]
 }
 
@@ -81,6 +82,23 @@ fn j_key_bool(j : @json.Json, key : String) -> Bool {
 }
 
 ///|
+/// bounds 是 [left, top, right, bottom] 四元。缺字段时退化为全 0，不抛。
+pub fn parse_bounds(j : @json.Json) -> @shared.Rect {
+  let arr = match j_get(j, "bounds") {
+    Some(x) => j_arr(x)
+    None => []
+  }
+  let at = fn(i : Int) -> Int {
+    if i < arr.length() {
+      j_int(arr[i])
+    } else {
+      0
+    }
+  }
+  @shared.Rect::new(at(0), at(1), at(2), at(3))
+}
+
+///|
 pub fn parse_node(j : @json.Json) -> NodeView {
   let kids = match j_get(j, "children") {
     Some(x) => j_arr(x).map(fn(child) { parse_node(child) })
@@ -94,8 +112,34 @@ pub fn parse_node(j : @json.Json) -> NodeView {
     automation_id: j_key_str(j, "automation_id"),
     depth: j_key_int(j, "depth"),
     enabled: j_key_bool(j, "enabled"),
+    bounds: parse_bounds(j),
     children: kids,
   }
+}
+
+///|
+pub fn Snapshot::nodes(self : Snapshot) -> Int {
+  self.nodes
+}
+
+///|
+pub fn Snapshot::truncated(self : Snapshot) -> Bool {
+  self.truncated
+}
+
+///|
+pub fn Snapshot::generation(self : Snapshot) -> Int {
+  self.generation
+}
+
+///|
+pub fn Snapshot::root(self : Snapshot) -> NodeView {
+  self.root
+}
+
+///|
+pub fn Snapshot::raw(self : Snapshot) -> String {
+  self.raw
 }
 
 ///|
@@ -180,6 +224,8 @@ pub fn NodeView::to_line(self : NodeView) -> String {
   self.control_type +
   " id=" +
   self.id +
+  " bounds=" +
+  self.bounds.to_string() +
   " name=\"" +
   self.name +
   "\" class=\"" +

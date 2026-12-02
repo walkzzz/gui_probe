@@ -52,6 +52,35 @@ extern "C" fn gpw_get_prop(r : Int32, prop : Int32) -> Bytes = "gpw_get_prop"
 
 extern "C" fn gpw_last_error() -> Bytes = "gpw_last_error"
 
+// ---- 时序原语：由 uia_stub.c 转发到 Win32 ----
+
+extern "C" fn gpw_sleep(ms : Int32) -> Unit = "gpw_sleep"
+
+extern "C" fn gpw_ticks() -> Int64 = "gpw_ticks"
+
+#borrow(path, content)
+extern "C" fn gpw_write_file(path : Bytes, content : Bytes) -> Int32 = "gpw_write_file"
+
+#borrow(path)
+extern "C" fn gpw_mkdirp(path : Bytes) -> Int32 = "gpw_mkdirp"
+
+///|
+/// 覆盖写一个 UTF-8 文本文件，父目录不存在时先建。
+pub fn write_text_file(path : String, content : String) -> Bool {
+  let dir = match path.rev_find("/") {
+    Some(i) => path[:i].to_owned()
+    None =>
+      match path.rev_find("\\") {
+        Some(i) => path[:i].to_owned()
+        None => ""
+      }
+  }
+  if !dir.is_empty() {
+    gpw_mkdirp(bytes_of(dir)) |> ignore
+  }
+  gpw_write_file(bytes_of(path), bytes_of(content)).to_int() == 0
+}
+
 ///|
 /// 错误码表，与 native/uia_bridge/src/error.rs 一一对应。
 pub enum UiaError {
@@ -150,3 +179,5 @@ pub fn text_of(b : Bytes) -> String {
 pub fn bytes_of(s : String) -> Bytes {
   @utf8.encode(s)
 }
+
+

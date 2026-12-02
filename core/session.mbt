@@ -125,8 +125,13 @@ pub fn Session::locate(
 }
 
 ///|
+/// 读属性。空串表示桥返回了 null（属性不可读），此时把原因记进 last_error。
 pub fn Session::prop(self : Session, r : ElemRef, p : @shared.Prop) -> String {
-  text_of(gpw_get_prop(r.to_raw(), p.code()))
+  let v = text_of(gpw_get_prop(r.to_raw(), p.code()))
+  if v.is_empty() {
+    self.last_error = "prop " + p.code().to_string() + " 不可读（" + r.to_string() + ")"
+  }
+  v
 }
 
 ///|
@@ -184,18 +189,22 @@ pub fn Session::screenshot(
 }
 
 ///|
+/// 释放句柄。释放的是当前 root 时同步清空会话指针，避免后面误用。
 pub fn Session::release(self : Session, r : ElemRef) -> Unit {
   gp_release(r.to_raw())
+  if r.equal(self.root) {
+    self.root = ElemRef::none()
+  }
 }
 
 ///|
-pub fn Session::live_handles(self : Session) -> Int {
+pub fn live_handles() -> Int {
   gp_live_handles().to_int()
 }
 
 ///|
 /// 可见顶层窗口清单（JSON）：{"count":n,"windows":[{pid,hwnd,title,class}]}
-pub fn Session::windows_json(self : Session) -> String {
+pub fn windows_json() -> String {
   text_of(gpw_list_windows())
 }
 

@@ -86,7 +86,39 @@ options(
 5. MoonBit 原生包必须是 `pkgtype(kind: "executable")` 才能写 `fn main`。
 6. `extern "C" fn` 的 `Bytes` 参数要加 `#borrow(...)`，否则报 `unannotated_ffi`。
 7. `@utf8.decode` 带 raise，包一层 `catch` 才算干净。
+8. `String::substring`/`str[:i].to_string()` 在 `--deny-warn` 下都是 deprecated；切片转 String 要 `.to_owned()`。
+9. 泛型函数语法是 `fn[T] name(...)`，`fn name[T](...)` 直接解析失败；`not(x)` 也 deprecated，用 `!x`。
+10. 跨包字段访问可以，但**警告是按包算的**：`shared` 里定义的 `Rect` 只在 `core` 构造，`shared` 仍报 `unused struct`。解法是把构造放进 `shared` 自己（`Rect::new`）。
+
+## 探索器用法
+
+```powershell
+# 收敛后采集，输出可比对模型 + 截图，并打印节点/角色统计
+_build\native\debug\build\cli\cli.exe explore draft\_p1\explore.txt
+```
+
+输出形如：
+
+```
+nodes=45 truncated=false
+settle: stable in 250ms / 2 polls elapsed=312ms
+interactive=22
+  role click: 21 ...
+```
+
+模型 wire 是文本、每行一个节点（`e0|role|type|name|class|auto|l,t,r,b`），DFS 前序重编号，所以两次运行可直接 `diff`。等待全部走 `core/wait.mbt`（`wait_until`/`settle`），`uia_stub.c` 的 `gpw_sleep` 是唯一睡眠出口。
+
+## 成果库（DBX / SQLite）
+
+跑出来的报告、模型、门禁结论、日志统一进 `data/gui_probe.db`：
+
+```powershell
+scripts\store-artifacts.ps1 -Stage p1 -Summary "explore 45 节点"
+python scripts\query_store.py "SELECT stage, passed || '/' || total FROM runs"
+```
+
+该库已注册为 DBX 连接 `gui-probe store`，`.mcp.json` 指向 `~/.dbx/bin/dbx-mcp.exe`（0.4.146）。细节见 `docs/DATASTORE.md`。
 
 ## 下一步
 
-见 `docs/ROADMAP.md`（P0–P10）与 `docs/SPRINT.md`（Sprint 0–2 的任务、DoD 与风险）。
+见 `docs/ROADMAP.md`（P0–P10）与 `docs/SPRINT.md`（Sprint 0–2 的任务、DoD、Sprint 1 实时进度）。

@@ -132,7 +132,7 @@ pub fn bind_window(
     timeout_ms: u64,
 ) -> Result<WinInfo, String> {
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-    let mut seen: Vec<WinInfo> = Vec::new();
+    let mut seen: Vec<WinInfo>;
 
     loop {
         let cur = snapshot_pids();

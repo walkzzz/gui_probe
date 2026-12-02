@@ -10,8 +10,10 @@
  */
 
 #include "moonbit.h"
+#include <windows.h>
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -112,4 +114,57 @@ moonbit_bytes_t gpw_get_prop(int32_t ref, int32_t prop) {
 
 moonbit_bytes_t gpw_last_error(void) {
   return take_string(gp_last_error());
+}
+
+/* 唯一的睡眠入口。MoonBit 侧只有 wait.mbt 允许调这里，
+ * 其他模块一律走 wait_until 的条件轮询，禁止裸 Sleep。 */
+void gpw_sleep(int32_t ms) {
+  if (ms > 0) {
+    Sleep((DWORD)ms);
+  }
+}
+
+/* 单调毫秒时钟，用于算超时与耗时，不参与绝对时间语义。 */
+int64_t gpw_ticks(void) {
+  return (int64_t)GetTickCount64();
+}
+
+/* 写文本文件（UTF-8，覆盖写）。返回 0 成功、-1 打开失败。
+ * 非交互产物（模型 wire、报告）走这里，避免给 MoonBit 侧引入额外 IO 依赖。 */
+int32_t gpw_write_file(moonbit_bytes_t path, moonbit_bytes_t content) {
+  char *p = dup_bytes(path);
+  char *c = dup_bytes(content);
+  FILE *f = fopen(p, "wb");
+  if (f == NULL) {
+    free(p);
+    free(c);
+    return -1;
+  }
+  int32_t n = (int32_t)strlen(c);
+  if (n > 0) {
+    fwrite(c, 1, (size_t)n, f);
+  }
+  fclose(f);
+  free(p);
+  free(c);
+  return 0;
+}
+
+/* 递归建目录（简单实现：逐级 CreateDirectory，已存在不算错）。 */
+int32_t gpw_mkdirp(moonbit_bytes_t path) {
+  char *p = dup_bytes(path);
+  if (p == NULL) {
+    return -1;
+  }
+  for (char *q = p + 1; *q; q++) {
+    if (*q == '/' || *q == '\\') {
+      char saved = *q;
+      *q = '\0';
+      CreateDirectoryA(p, NULL);
+      *q = saved;
+    }
+  }
+  CreateDirectoryA(p, NULL);
+  free(p);
+  return 0;
 }

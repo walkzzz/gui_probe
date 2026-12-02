@@ -18,6 +18,10 @@ draft/
 *.log
 *.tmp
 
+# 本地产物库（结构由 scripts/store_artifacts.py 建，db 文件本身不入库）
+data/*.db
+data/*.db-journal
+
 # 编辑器
 .vscode/
 .idea/

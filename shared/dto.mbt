@@ -97,6 +97,16 @@ pub struct Rect {
 }
 
 ///|
+pub fn Rect::new(left : Int, top : Int, right : Int, bottom : Int) -> Rect {
+  { left: left, top: top, right: right, bottom: bottom }
+}
+
+///|
+pub fn Rect::is_empty(self : Rect) -> Bool {
+  self.width() <= 0 || self.height() <= 0
+}
+
+///|
 pub fn Rect::width(self : Rect) -> Int {
   self.right - self.left
 }

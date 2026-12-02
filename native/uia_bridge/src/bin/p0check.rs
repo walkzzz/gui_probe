@@ -128,11 +128,10 @@ fn main() {
     let wref = uia_bridge::gp_bind_window(pid, 8000);
     let mut ok4 = wref >= 0;
     let mut owner_pid = 0u32;
-    let mut hwnd = 0isize;
-    let mut detail4;
+    let detail4;
     if ok4 {
         owner_pid = take(uia_bridge::gp_get_prop(wref, 7)).parse().unwrap_or(0);
-        hwnd = take(uia_bridge::gp_get_prop(wref, 8)).parse().unwrap_or(0);
+        let hwnd: isize = take(uia_bridge::gp_get_prop(wref, 8)).parse().unwrap_or(0);
         detail4 = format!(
             "ref=0x{wref:X}, owner_pid={owner_pid}, launcher_pid={pid}, hwnd=0x{hwnd:X}, redirected={}",
             owner_pid != pid as u32
@@ -201,7 +200,7 @@ fn main() {
 
     // 7. 写值并读回。标题是异步更新的（实测会滞后一次采集），这里轮询等它稳定。
     let mut ok7 = false;
-    let mut detail7 = String::new();
+    let detail7;
     if edit >= 0 {
         let sr = uia_bridge::gp_set_value(edit, cs("hello p0").as_ptr());
         let back = take(uia_bridge::gp_get_prop(edit, 9));

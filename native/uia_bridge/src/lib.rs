@@ -9,6 +9,7 @@
 pub mod bind;
 pub mod cstr;
 pub mod error;
+pub mod input;
 pub mod sta;
 pub mod tree;
 pub mod win32;
@@ -322,15 +323,33 @@ pub extern "C" fn gp_set_value(r: i32, text: *const c_char) -> i32 {
         if ctx.slot(r).is_none() {
             return ctx.set_err(error::E_STALE, "gp_set_value: stale handle");
         }
-        let el = ctx.slot(r).unwrap();
-        let res = match el.get_pattern::<UIValuePattern>() {
-            Ok(p) => p.set_value(&v),
-            Err(e) => Err(e),
+        // 顺序：ValuePattern → 键盘回退。两条都失败才报错，错误里带上两次原因。
+        let mut ok = false;
+        let why = {
+            let el = ctx.slot(r).unwrap();
+            match el.get_pattern::<UIValuePattern>() {
+                Ok(p) => match p.set_value(&v) {
+                    Ok(()) => {
+                        ok = true;
+                        String::new()
+                    }
+                    Err(e) => format!("value: {e}"),
+                },
+                Err(e) => format!("value pattern unavailable: {e}"),
+            }
         };
-        match res {
-            Ok(()) => Out::Int(0),
+        if ok {
+            ctx.err.clear();
+            return Out::Int(0);
+        }
+        let kb = input::set_text_by_keyboard(ctx.slot(r).unwrap(), &v);
+        match kb {
+            Ok(()) => {
+                ctx.err = "gp_set_value: keyboard fallback used".to_string();
+                Out::Int(0)
+            }
             Err(e) => {
-                ctx.err = format!("gp_set_value failed: {e}");
+                ctx.err = format!("gp_set_value failed: {why}; keyboard: {e}");
                 Out::Int(error::E_PATTERN as i64)
             }
         }

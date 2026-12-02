@@ -9,6 +9,7 @@ fn usage() -> Unit {
   println("gui-probe cli")
   println("  doctor   自检：COM → 启动记事本 → 绑定窗口 → 采集 → 定位 → 写值读回 → 关闭")
   println("  tree     采集当前记事本窗口的树并打印前若干行")
+  println("  explore  收敛后采集并输出可比对模型（参数：输出文件路径）")
   println("  help     本帮助")
 }
 
@@ -31,7 +32,7 @@ fn cmd_doctor(exe_path : String) -> Unit {
   }
   step(1, "gp_init(STA)", true, "generation=\{session.generation()}")
 
-  let wins = session.windows_json()
+  let wins = @core.windows_json()
   step(2, "gp_list_windows", wins.length() > 0, "bytes=\{wins.length()}")
 
   let pid = match session.launch(exe_path, "[]", "") {
@@ -107,7 +108,7 @@ fn cmd_doctor(exe_path : String) -> Unit {
 
   session.release(editor)
   session.release(session.root_ref())
-  let live = session.live_handles()
+  let live = @core.live_handles()
   step(9, "句柄回收", live == 0, "剩 \{live} 个未释放")
   println("doctor 结束。")
 }
@@ -153,6 +154,58 @@ fn cmd_tree() -> Unit {
 }
 
 ///|
+/// explore：探索 → 收敛 → 输出 wire（可直接 diff 两次运行）。
+fn cmd_explore(out_path : String) -> Unit {
+  let cfg = @shared.SessionConfig::default()
+  let session = match @core.Session::open(cfg) {
+    Ok(s) => s
+    Err(e) => {
+      println("open 失败: \{e}")
+      return
+    }
+  }
+  let pid = match session.launch(notepad_exe(), "[]", "") {
+    Ok(p) => p
+    Err(e) => {
+      println("launch 失败: \{e}")
+      return
+    }
+  }
+  match session.bind(pid, cfg.bind_timeout_ms) {
+    Ok(_) => ()
+    Err(e) => {
+      println("bind 失败: \{e}")
+      return
+    }
+  }
+  match session.explore(6, @core.WaitOpts::default()) {
+    Ok(r) => {
+      println("nodes=\{r.nodes()} truncated=\{r.truncated()}")
+      println("settle: \{r.settle_note()} elapsed=\{r.elapsed_ms()}ms")
+      println("interactive=\{r.interactive_count()}")
+      for (role, n) in r.roles() {
+        println("  role \{role}: \{n}")
+      }
+      let written = @core.write_text_file(out_path, r.wire())
+      println("wire 写入 \{out_path}：\{if written { "OK" } else { "FAIL" }}（\{r.wire().length()} 字节）")
+      // 顺手截图，探索报告要和图一起看
+      let shot = out_path + ".png"
+      match session.screenshot(session.root_ref(), shot) {
+        Ok(_) => println("截图 \{shot}")
+        Err(e) => println("截图失败: \{e}")
+      }
+      match session.close_element(session.root_ref()) {
+        Ok(_) => ()
+        Err(e) => println("close 失败: \{e}")
+      }
+      session.release(session.root_ref())
+      println("live_handles=\{@core.live_handles()}")
+    }
+    Err(e) => println("explore 失败: \{e}")
+  }
+}
+
+///|
 fn main {
   let argv = @env.args()
   let cmd = if argv.length() > 1 {
@@ -163,6 +216,12 @@ fn main {
   match cmd {
     "doctor" => cmd_doctor(notepad_exe())
     "tree" => cmd_tree()
+    "explore" =>
+      if argv.length() > 2 {
+        cmd_explore(argv[2])
+      } else {
+        cmd_explore("draft/explore.txt")
+      }
     "help" => usage()
     _ => {
       println("未知子命令: \{cmd}")
