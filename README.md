@@ -34,7 +34,7 @@ gui-probe/
 ├── native/uia_bridge/    Rust UIA 桥（C ABI 导出 + p0check 验收程序）
 ├── scripts/              构建与验收脚本 + 门禁 + 成果入库
 ├── tests/                samples（标注基线）、golden（验收产物）、fixtures、lint
-├── docs/                 ROADMAP、SPRINT、DATASTORE、FAKE_BRIDGE（桥接缝设计）、DIFF（快照差异）、CASE（用例格式）、GEN（用例生成器）、COVER（标注基线覆盖率）、DESKTOP（桌面面板）
+├── docs/                 ROADMAP、SPRINT、DATASTORE、FAKE_BRIDGE（桥接缝设计）、DIFF（快照差异）、CASE（用例格式）、GEN（用例生成器）、COVER（标注基线覆盖率）、DESKTOP（桌面面板）、MCP（stdio 服务）、FORMS（三形态一致）
 └── draft/                临时产物（不入库）
 ```
 
@@ -140,6 +140,8 @@ scripts\release-ready.ps1 -WithCase    # 再加 case-accept：正向用例必须
 scripts\release-ready.ps1 -WithGen     # 再加 gen-accept：生成的骨架必须可解析且能跑通
 scripts\release-ready.ps1 -WithCover   # 再加 cover-accept：标注基线覆盖率 ≥80%
 scripts\release-ready.ps1 -WithDesktop # 再加 desktop-accept：面板 UI 真点 + 后端鉴权/审计
+scripts\release-ready.ps1 -WithMcp     # 再加 mcp-accept：stdio 一轮（采集→定位→动作→diff）
+scripts\release-ready.ps1 -WithForms   # 再加 compare-forms：CLI/桌面/MCP 三形态一致
 scripts\release-ready.ps1 -SkipCoverage
 scripts\release-ready.ps1 -SkipSite             # 跳过页面测试（没有 node 的机器）
 scripts\release-ready.ps1 -SkipReplay -SkipSite -NoStore   # 无桌面/无浏览器的 CI 用：跳过回放、页面测试与入库

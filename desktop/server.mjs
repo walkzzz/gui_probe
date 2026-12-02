@@ -173,6 +173,29 @@ async function api(req, res, path) {
     return json(res, 200, { index: idx, nodes: m ? Number(m[1]) : 0, model: text });
   }
 
+  if (path === "/api/click" && req.method === "POST") {
+    if (!state.pid) {
+      audit(req, 400, "click no pid");
+      return json(res, 400, { error: "先启动记事本" });
+    }
+    let body;
+    try {
+      body = await readBody(req);
+    } catch (e) {
+      audit(req, 400, "click bad body");
+      return json(res, 400, { error: String(e.message) });
+    }
+    const auto = typeof body.automation_id === "string" ? body.automation_id : "";
+    if (!auto) {
+      audit(req, 400, "click no automation_id");
+      return json(res, 400, { error: "缺 automation_id" });
+    }
+    const r = runCli(["desk-click", String(state.pid), auto]);
+    const ok = r.out.startsWith("OK");
+    audit(req, ok ? 200 : 500, `click ${auto}`);
+    return json(res, ok ? 200 : 500, { ok, out: r.out });
+  }
+
   if (path === "/api/type" && req.method === "POST") {
     if (!state.pid) {
       audit(req, 400, "type no pid");

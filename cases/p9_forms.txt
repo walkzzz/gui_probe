@@ -1,0 +1,7 @@
+# P9 三形态一致用的基准场景：先开一个干净标签页，再写一句，看 set 那一步的身份键 diff。
+# 三种形态（CLI / 桌面 / MCP）都必须从这个状态出发，否则比的是"起点不同"而不是"实现不同"。
+case p9 三形态一致
+click auto=AddButton
+wait 200
+set ct=Document name="文本编辑器" text "p9 form"
+expect value ct=Document name="文本编辑器" "p9 form"

@@ -155,9 +155,28 @@ Sprint 4 风险：
 - 后端边界只到"本地面板"级别：同用户的本机进程仍可读 token，OS 级隔离不在本期；
 - 一次调用一个进程，采集延迟约 300–600ms，交互上够用但不适合高频轮询。
 
-## Sprint 5+（后续）
+## Sprint 5（第 6 周）：MCP + 多形态一致（P7/P9）
 
-- Sprint 5：MCP + 多形态一致（P7/P9）
+目标：MCP 客户端能跑完一轮"采集→定位→动作→diff"，且与 CLI/桌面给出同一结果。
+
+| 任务 | DoD | 状态 |
+| --- | --- | --- |
+| MCP stdio 服务 | initialize / tools/list / tools/call；stdout 只写协议 | 完成 |
+| Tools | launch / capture / locate / click / act_and_diff / version | 完成（6 个） |
+| 安全边界 | 不接受任意 exe 路径；不做坐标点击；30s 超时 | 完成 |
+| 冒烟 | `mcp/smoke.mjs` 完整一轮，末行 `MCP_SMOKE_PASS` | 完成 |
+| P9 归一化 | 三形态同场景 diff 三元组一致 | 完成（`+2/-3/~2`） |
+| Streamable HTTP | 复用桌面后端的 Token/Origin/审计 | 未开始 |
+
+Sprint 5 风险：
+
+- MCP over stdio 的 message framing 各客户端有差异；当前按"一行一条 JSON"实现，接别人客户端前先在 smoke 里验；
+- `uia_act_and_diff` 的动作只有写文本与点 automation_id，不含坐标点击与拖拽，别拿它当通用 RPA；
+- 三形态一致只覆盖一个场景，扩大场景集之前不能宣称"全量一致"。
+
+## Sprint 6+（后续）
+
+- Sprint 6：加固与发布（P8/P10）
 - Sprint 6：MCP + 多形态一致（P7/P9）
 - Sprint 7：加固与发布（P8/P10）
 

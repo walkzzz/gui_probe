@@ -639,6 +639,79 @@ fn cmd_desk_set(pid : Int, text : String) -> Unit {
 }
 
 ///|
+/// 在快照里按属性找节点，给 MCP 的 locate 用。只做相等匹配，不做模糊猜测。
+fn cmd_desk_locate(pid : Int, auto : String, name : String, ct : String) -> Unit {
+  let cfg = @shared.SessionConfig::default()
+  let session = match @core.Session::open(cfg) {
+    Ok(s) => s
+    Err(e) => {
+      println("ERR open: \{e}")
+      return
+    }
+  }
+  match session.bind(pid, cfg.bind_timeout_ms) {
+    Ok(_) => ()
+    Err(e) => {
+      println("ERR bind: \{e}")
+      return
+    }
+  }
+  match session.snapshot(6, true) {
+    Ok(snap) => {
+      let mut hits = 0
+      let mut first = ""
+      for n in snap.root.flatten() {
+        let a_ok = auto.is_empty() || n.automation_id == auto
+        let n_ok = name.is_empty() || @core.normalize_name(n.name) == name
+        let c_ok = ct.is_empty() || n.control_type == ct
+        if a_ok && n_ok && c_ok {
+          hits = hits + 1
+          if first.is_empty() {
+            first = n.id + "|" + n.control_type + "|" + n.name
+          }
+        }
+      }
+      if hits == 0 {
+        println("ERR locate: 0 命中（auto=\{auto} name=\{name} ct=\{ct}）")
+      } else {
+        println("OK hits=\{hits} first=\{first}")
+      }
+    }
+    Err(e) => println("ERR tree: \{e}")
+  }
+  session.release(session.root_ref())
+}
+
+///|
+/// 点一个 automation_id 唯一的控件。MCP 的 click 动作走这里，不认位置。
+fn cmd_desk_click(pid : Int, auto : String) -> Unit {
+  let cfg = @shared.SessionConfig::default()
+  let session = match @core.Session::open(cfg) {
+    Ok(s) => s
+    Err(e) => {
+      println("ERR open: \{e}")
+      return
+    }
+  }
+  match session.bind(pid, cfg.bind_timeout_ms) {
+    Ok(_) => ()
+    Err(e) => {
+      println("ERR bind: \{e}")
+      return
+    }
+  }
+  match session.locate(@shared.LocatorKind::AutomationId, auto) {
+    Ok(r) =>
+      match session.invoke(r) {
+        Ok(_) => println("OK click")
+        Err(e) => println("ERR click: \{e}")
+      }
+    Err(e) => println("ERR locate: \{e}")
+  }
+  session.release(session.root_ref())
+}
+
+///|
 fn main {
   let argv = @env.args()
   let cmd = if argv.length() > 1 {
@@ -713,6 +786,23 @@ fn main {
         return
       }
       cmd_desk_set(digits_to_int(argv[2], 0), argv[3])
+    }
+    "desk-locate" => {
+      if argv.length() < 3 {
+        println("用法: cli desk-locate <pid> [auto] [name] [ct]")
+        return
+      }
+      let auto = if argv.length() > 3 { argv[3] } else { "" }
+      let name = if argv.length() > 4 { argv[4] } else { "" }
+      let ct = if argv.length() > 5 { argv[5] } else { "" }
+      cmd_desk_locate(digits_to_int(argv[2], 0), auto, name, ct)
+    }
+    "desk-click" => {
+      if argv.length() < 4 {
+        println("用法: cli desk-click <pid> <automation_id>")
+        return
+      }
+      cmd_desk_click(digits_to_int(argv[2], 0), argv[3])
     }
     "cover" => {
       if argv.length() < 3 {

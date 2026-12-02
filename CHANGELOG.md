@@ -9,6 +9,33 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.17] - 2026-12-02
+
+P7 的 stdio MCP 与 P9 的三形态一致落地：MCP 能跑完一轮，且和 CLI/桌面给出同一个 diff。
+
+### 新增
+
+- `mcp/server.mjs`：stdio JSON-RPC 2.0，一行一条消息。6 个 tool：
+  `gp_launch / gp_capture / gp_locate / gp_click / uia_act_and_diff / gp_version`。
+  复合 tool 返回 `{pid, before_nodes, after_nodes, head, wire}`。
+- `cli desk-locate / desk-click`：按属性相等定位、按 automation_id 点击（不做坐标点击）。
+- 桌面后端 `/api/click`，MCP `gp_click`，三条路的动作能力对齐。
+- `mcp/smoke.mjs`：像真客户端一样走 initialize → tools/list → launch → capture → locate → act_and_diff。
+- `scripts/mcp-accept.ps1`（`-WithMcp`）与 `scripts/compare-forms.ps1`（`-WithForms`）。
+- `cases/p9_forms.txt`：P9 基准场景（先开干净标签页，再写文本）。
+- `docs/MCP.md`、`docs/FORMS.md`。
+
+### 真机结果
+
+MCP 一轮：`gp_capture nodes=37`、`gp_locate hits=1`、`uia_act_and_diff diff nodes=37->36 added=2 removed=3 changed=2`。
+三形态一致：`cli == desktop == mcp (+2/-3/~2)`。
+
+### 边界
+
+- P7 只落了 stdio，**Streamable HTTP 未做**（ROADMAP 里标"部分完成"）；
+- MCP 不接受任意 exe 路径，也不做坐标点击，避免变成远程启动/远程控制鼠标的跳板；
+- P9 只比一个场景的 diff 三元组，扩场景前不能宣称全量一致。
+
 ## [0.1.16] - 2026-12-02
 
 P6 桌面端：能点开记事本、采集、看 diff 的本地面板，后端带鉴权与审计。
