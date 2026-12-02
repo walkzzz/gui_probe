@@ -229,6 +229,78 @@ fn cmd_explore(out_path : String, max_nodes : Int, record_path : String) -> Unit
 }
 
 ///|
+/// replay：把一份录制当桥重跑一次探索，输出 wire。
+/// 输入（launch/bind 的参数）从录制里读，不做猜测：回放要严格，就得喂同样的输入。
+fn cmd_replay(record_path : String, out_path : String) -> Unit {
+  let text = @core.read_text_file(record_path)
+  let lines = @core.parse_replay(text)
+  if lines.is_empty() {
+    println("record 读不到或没有有效行: \{record_path}")
+    return
+  }
+  let (b, rst) = @core.Bridge::replay(lines)
+  let cfg = @shared.SessionConfig::default()
+  let session = match @core.Session::open_with(b, cfg) {
+    Ok(s) => s
+    Err(e) => {
+      println("回放 open 失败: \{e}（\{rst.miss()}）")
+      return
+    }
+  }
+  // init + generation 已被 open 消费；launch/bind 的输入必须与录制一致
+  if rst.peek_op() == "launch" {
+    let a = rst.peek_args()
+    if a.length() >= 3 {
+      match session.launch(a[0], a[1], a[2]) {
+        Ok(_) => ()
+        Err(e) => println("回放 launch 失败: \{e}（\{rst.miss()}）")
+      }
+    }
+  }
+  if rst.peek_op() == "bind" {
+    let a = rst.peek_args()
+    if a.length() >= 2 {
+      match session.bind(digits_to_int(a[0], 0), digits_to_int(a[1], 1000)) {
+        Ok(_) => ()
+        Err(e) => println("回放 bind 失败: \{e}（\{rst.miss()}）")
+      }
+    }
+  }
+  // 虚拟时钟：settle 的轮数是确定的，不会被机器快慢改变
+  let clock = @core.VirtualClock::new()
+  let opts = @core.WaitOpts::default().with_clock(clock.clock())
+  match session.explore(6, 400, opts) {
+    Ok(r) => {
+      println("nodes=\{r.nodes()} depth=\{r.depth_used()} capped=\{r.capped()} weak=\{r.weak()}")
+      println("settle: \{r.settle_note()}")
+      let written = @core.write_text_file(out_path, r.wire())
+      println("wire 写入 \{out_path}：\{if written { "OK" } else { "FAIL" }}（\{r.wire().length()} 字节）")
+    }
+    Err(e) => println("回放 explore 失败: \{e}（\{rst.miss()}）")
+  }
+  // 与录制同序收尾：截图/关闭/释放/句柄计数
+  match rst.peek_op() {
+    "screenshot" => {
+      let a = rst.peek_args()
+      ignore(session.screenshot(session.root_ref(), if a.length() >= 2 { a[1] } else { "" }))
+    }
+    _ => ()
+  }
+  match rst.peek_op() {
+    "close" => ignore(session.close_element(session.root_ref()))
+    _ => ()
+  }
+  session.release(session.root_ref())
+  ignore(@core.live_handles())
+  println("replay 消费 \{rst.consumed()}/\{rst.total()} 行")
+  if rst.miss().is_empty() {
+    println("REPLAY_OK")
+  } else {
+    println("REPLAY_MISS: \{rst.miss()}")
+  }
+}
+
+///|
 /// 十进制字符串 -> 非负整数。非法/为空时返回 deflt（不为命令行引入 strconv 依赖）。
 fn digits_to_int(s : String, deflt : Int) -> Int {
   if s.is_empty() {
@@ -277,6 +349,18 @@ fn main {
         ""
       }
       cmd_explore(out, max_nodes, record)
+    }
+    "replay" => {
+      if argv.length() < 3 {
+        println("用法: cli replay <record.jsonl> [out.txt]")
+        return
+      }
+      let out = if argv.length() > 3 {
+        argv[3]
+      } else {
+        "draft/replay.txt"
+      }
+      cmd_replay(argv[2], out)
     }
     "help" => usage()
     _ => {

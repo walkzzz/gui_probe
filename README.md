@@ -131,7 +131,7 @@ nodes=14 truncated=false depth=2 capped=true weak=4
 
 ```powershell
 scripts\release-ready.ps1              # 7 个门禁：deny-warn / version / sleep / md-links / bridge / tests / coverage
-scripts\release-ready.ps1 -WithE2E     # 再加 p0-accept + compare-models
+scripts\release-ready.ps1 -WithE2E     # 再加 p0-accept + compare-models + replay-accept
 scripts\release-ready.ps1 -SkipCoverage
 ```
 
@@ -171,8 +171,19 @@ cli.exe explore draft\_p1\explore_d.txt 400 draft\_p1\record_a.jsonl
 let (rb, rst) = Bridge::replay_text(record_text)
 ```
 
+回放也能自己跑（输入从录制里读，不猜）：
+
+```powershell
+cli.exe replay draft\_p1\record_a.jsonl draft\_p1\replay_a.txt
+# replay 消费 12/12 行 / REPLAY_OK
+# GATE_PASS replay: 12 recorded calls, wire identical (2904 bytes)
+```
+
+`scripts\replay-accept.ps1` 是这条链路的门禁：真实跑一次 explore（同时录制）→ 无记事本回放 →
+要求两份 wire **逐字节相同**。这是"回放没走样"的唯一硬证据，单测里只能证到假桥等价。
+
 格式、假桥纪律、回放匹配语义与 R1–R5 计划见 `docs/FAKE_BRIDGE.md`。
-覆盖率因此从 27.4% 提到 **60.1%**（`core/session.mbt` 0→88/126、`core/explore.mbt` 0→48/55、
+覆盖率因此从 27.4% 提到 **61.1%**（`core/session.mbt` 0→88/126、`core/explore.mbt` 0→48/55、
 `core/replay.mbt` 149/248、`core/locator.mbt` 由 0 转全绿）。
 
 ## 成果库（DBX / SQLite）

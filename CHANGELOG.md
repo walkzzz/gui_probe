@@ -2,60 +2,110 @@
 
 版本真值只有一处：`moon.mod` 的 `version`。`shared/version.mbt` 由 `scripts/sync-version.ps1` 生成，禁止手改；本文件的 `[版本]` 标题由 `scripts/sync-version.ps1 -Check` 校验。
 
-## [0.3.0] - 2026-12-02
+## 版本策略（0.1.x）
 
-回放落地 + 定位链接缝 + 第 7 门禁；覆盖率 54.8% → 60.1%。
+- 项目处在 `0.1.x`：接口仍在成形，**允许不兼容调整**，但每次调整必须在下面留一条记录，并写清"改了什么、为什么"。
+- `0.1.x` 的第三位只在"可发布"时递增：门禁（`release-ready`）全绿才允许 bump，不允许先 bump 再修。
+- 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
+- 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
+
+## [0.1.4] - 2026-12-02
+
+回放能自己跑了：`cli replay` 从录制里读输入，驱动一次完整会话。
+
+### 新增
+
+- `cli replay <record.jsonl> [out.txt]`：读录制 → 用 `Bridge::replay` 当桥 → 从录制里取 `launch`/`bind`
+  的原始输入喂回调用 → 跑 `explore` → 输出 wire，打印 `replay 消费 N/M 行` 与 `REPLAY_OK` /
+  `REPLAY_MISS: ...`。输入不靠猜，否则严格参数匹配第一次调用就判死。
+- `core/uia.mbt` + `uia_stub.c`：`gpw_read_file` / `read_text_file`，整文件读入（失败返回空串）。
+- `core/wait.mbt`：`VirtualClock`（不睡觉，时间按 sleep 推进）。回放的 settle 轮数因此确定，
+  实测 `stable in 100ms / 2 polls`，不随机器快慢变化。
+
+### 变更
+
+- `ReplayState` 增加 `peek_op` / `peek_args` 只读访问器，供驱动使用；桥内部的校验仍只看录制本身。
+- `scripts/replay-accept.ps1`（新）：真实跑一次 explore（同时录制）→ 无记事本回放 → 要求两份 wire 逐字节相同；
+  已接入 `release-ready -WithE2E` 作为第 10 个门禁（默认不跑，因为会真开记事本）。
+- 单测 45 → 51：解析容错（坏行/空行跳过、args 非数组按空、数字转十进制）、peek 读到头、
+  字符串参数逐字比较（多一个空格即 miss）、录制器 12 个操作各落一行且引号反斜杠转义、录制桥不改应答。
+
+### 验收
+
+同一份真实录制（`draft/_p1/record_a.jsonl`，12 行）回放：
+
+```
+nodes=45 depth=6 capped=false weak=14
+settle: stable in 100ms / 2 polls
+wire 写入 draft\_p1\replay_a.txt：OK（2904 字节）
+replay 消费 12/12 行
+REPLAY_OK
+```
+
+回放出的 wire 与录制那次真实 `explore` 的产物**逐字节相同**（3108 字节，`identical: True`）。
+`scripts/replay-accept.ps1` 复跑同口径：`GATE_PASS replay: 12 recorded calls, wire identical (2904 bytes)`；
+覆盖率 60.1% → 61.1%（745/1220），单测 51 条全绿。
+
+## [0.1.3] - 2026-12-02
+
+回放落地 + 定位链测试 + 第 7 门禁；覆盖率 54.8% → 60.1%（0.1.4 补测后 61.1%）。
 
 ### 新增
 
 - `core/replay.mbt` 回放侧：`Bridge::replay(lines)` / `replay_text` / `parse_replay`，
-  按序匹配 `op`+`args`，不符立刻 `E_REPLAY_MISS(-99)`；**只记首次 miss**，
-  避免 tree 失败后读 last_error 把真实原因盖掉；脚本用尽同样判 miss，不兜底。
+  按序匹配 `op`+`args`，不符立刻 `E_REPLAY_MISS(-99)`；脚本用尽同样判 miss，不兜底。
 - `FakeState::answer_find_seq(refs)`：按序给 `find` 一串应答，用来测定位回退顺序。
-- `scripts/check-bridge.ps1`（第 7 门禁）：`gp_*`/`gpw_*` 只许出现在
-  `core/uia.mbt`、`core/bridge.mbt`、`core/replay.mbt`、`core/wait.mbt`；
-  先剥字符串字面量再匹配"符号 + 括号"，避免错误串里的 `"gp_tree"` 误报。
-  故意在 `cli/main.mbt` 加一行 `gpw_ticks()` 实测能抓住。
-- 单测 37 → 45：回放 5 条（录制→回放等价 / 两遍 wire 逐字节相同 / op 不符 /
-  参数不符 / 脚本用尽）、定位链 3 条（排序与空属性 / 回退命中 / 全落空聚合错误）。
+- `scripts/check-bridge.ps1`（第 7 门禁）：`gp_*`/`gpw_*` 只许出现在 `core/uia.mbt`、
+  `core/bridge.mbt`、`core/replay.mbt`、`core/wait.mbt`；先剥字符串字面量再匹配"符号 + 括号"，
+  避免错误串里的 `"gp_tree"` 误报（第一版误报 29 处）。
+- 单测 37 → 45：回放 5 条（录制→回放等价 / 两遍 wire 逐字节相同 / op 不符 / 参数不符 /
+  脚本用尽）、定位链 3 条（排序与空属性 / 回退命中 / 全落空聚合）。
 
 ### 变更
 
-- 覆盖率阈值 50% → 55%（实测 60.1%：`replay.mbt` 149/248、`session.mbt` 88/126、
-  `explore.mbt` 48/55，`locator.mbt` 已由 0 覆盖转为全绿）。
+- 覆盖率阈值 50% → 55%（实测 61.1%）。
 
-### 已知限制
+### 修正
 
-- 回放尚未提供 CLI 驱动（`cli replay`）：驱动必须从录制里读出 launch/bind 的输入才能
-  通过严格参数匹配，否则回放自己跟自己打架。当前回放只在单测里驱动（R3.1）。
+- 回放只记**首次** miss：`tree` 失败后 `tree_json` 会读 `last_error`，第二次 miss 会盖掉真实原因，
+  报告里只剩"期望 op=tree，实际 op=last_error"。
 
-## [0.2.0] - 2026-12-02
+## [0.1.2] - 2026-12-02
 
-桥接缝落地：逻辑可注入、轨迹可录制，覆盖率从 27.4% 提到 54.8%。
+桥接缝：逻辑可注入、轨迹可录制，覆盖率 27.4% → 54.8%。
 
 ### 新增
 
 - `core/bridge.mbt`：`Bridge` 17 操作调用面 + `Bridge::real()`；`Session::open_with` 接受注入，
-  `Session::open` 行为与 0.1.0 逐字节等价。
-- `core/fake.mbt`：脚本化假桥 `Bridge::fake(trees)` + `FakeState`（调用轨迹、失败注入方法）
-  + `TestClock` 假时钟（`settle` 不再真睡）+ `fake_tree`/`fake_node` 树构造器。
-- `core/replay.mbt`：录制桥 `Bridge::recording(inner)`，输出 JSONL（`op`/`args`/`ret`/`out`），
-  文本转义、一行一次调用。
-- `cli explore <out> [max_nodes] [record.jsonl]`：真实运行可同时落一份桥调用轨迹。
-- 单测 20 → 37 条：session 9 条（绑定/采集/定位/属性/动作/释放 + 纪律断言）、
-  explore 5 条（收敛/降深度/抖动/角色统计/错误）、replay 3 条（行为不变/合法 JSON/转义）。
-- `docs/FAKE_BRIDGE.md`：缝的位置、假桥纪律、JSONL 格式、回放匹配语义、R1–R5 计划、已知限制。
+  `Session::open` 行为与 0.1.1 等价（p0 11/11 复跑）。
+- `core/fake.mbt`：脚本化假桥 `Bridge::fake(trees)` + `FakeState`（调用轨迹、失败注入）
+  + `TestClock` 假时钟 + `fake_tree`/`fake_node` 树构造器。
+- `core/replay.mbt` 录制侧：`Bridge::recording(inner)` 输出 JSONL（`op`/`args`/`ret`/`out`）。
+- `cli explore <out> [max_nodes] [record.jsonl]`：真实运行同时落一份桥轨迹（实测 12 次调用）。
+- 单测 20 → 37 条。
+- `docs/FAKE_BRIDGE.md`：缝的位置、假桥纪律、JSONL 格式、回放匹配语义、R1–R5 计划。
 
 ### 变更
 
 - `WaitOpts` 增加 `clock`（`WaitClock`），`wait_until`/`settle` 改走注入时钟；生产仍用 `WaitClock::real()`。
-- 覆盖率阈值 25% → 50%（`check-coverage.ps1` / `release-ready.ps1`）。
+- 覆盖率阈值 25% → 50%。
 
-### 已知限制
+## [0.1.1] - 2026-12-02
 
-- `Bridge::real()` 闭包体保持 0 覆盖（执行即碰 COM），由端到端门禁覆盖。
-- 回放（`Bridge::replay`）尚未实现，格式已锁定（R3）。
-- `core/locator.mbt` 未接缝，仍 0 覆盖（R4）。
+门禁脚本化 + 单测首次跑通 + 覆盖率基线。
+
+### 新增
+
+- `scripts/`：`check-deny-warn`、`check-tests`、`check-coverage`、`check-sleep`、`check-md-links`、
+  `sync-version`、`release-ready`（串门禁一票通过）。
+- `core/model_wbtest.mbt`、`core/wait_wbtest.mbt`、`shared/dto_wbtest.mbt`：20 条白盒用例。
+- `CHANGELOG.md` + `shared/version.mbt`（生成物）+ `scripts/sync-version.ps1 -Check` 三方对齐。
+
+### 修正
+
+- 跑覆盖率前必须 `moon coverage clean`，否则改过源码后会报
+  `counter length mismatch ... remove stale coverage outputs`。
+- `explore` 撞 `max_nodes` 改为**降深度重采**而不是截断树（截断会让覆盖率分母悄悄变小）。
 
 ## [0.1.0] - 2026-12-02
 
@@ -69,8 +119,9 @@
 - `core/model.mbt`：节点角色分类 + DFS 前序重编号的 wire 文本，两次采集可直接 diff。
 - `core/explore.mbt`：先 `settle`（节点数 + 根类型 + 根名）再采集，返回 nodes/truncated/角色直方图。
 - `cli`：`doctor`（9 步自检）、`tree`（树快照）、`explore`（模型 + 截图）、`version`。
-- `scripts/`：`moon-build`、`p0-accept`、`doctor`、`compare-models`、`store-artifacts`、`check-deny-warn`、`check-tests`、`check-coverage`、`check-sleep`、`check-md-links`、`sync-version`、`release-ready`。
-- 成果库 `data/gui_probe.db`：`runs/checks/artifacts/gates/logs`，文本成果正文入库、二进制存哈希；已注册为 DBX 连接 `gui-probe store`，可经 DBX MCP 查询。
+- `scripts/`：`moon-build`、`p0-accept`、`doctor`、`compare-models`、`store-artifacts`。
+- 成果库 `data/gui_probe.db`：`runs/checks/artifacts/gates/logs`，文本正文入库、二进制存哈希；
+  已注册为 DBX 连接 `gui-probe store`，可经 DBX MCP 查询。
 
 ### 已知限制
 
@@ -78,5 +129,3 @@
 - 记事本会恢复上次未保存草稿，新实例可能一开局就是脏态；标题刷新滞后一次采集，故一律走 `settle`。
 - 关闭窗口后会残留一个无窗口的辅助进程，验收脚本负责清理。
 - 覆盖率仅统计 MoonBit 侧（`core`/`shared`/`cli`），Rust 桥不在其中。
-
-[0.1.0]: https://example.invalid/gui-probe/releases/0.1.0

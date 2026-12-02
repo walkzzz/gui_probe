@@ -8,7 +8,7 @@
 #   4b) bridge      (gp_*/gpw_* only in uia/bridge/replay/wait)
 #   5) tests        (native unit tests, 0 failed)
 #   6) coverage     (MUST run alone: no other moon command in parallel)
-#   7) optional end-to-end (p0-accept + compare-models)
+#   7) optional end-to-end (p0-accept + compare-models + replay-accept)
 #
 # Usage:
 #   scripts/release-ready.ps1                 # gates 1-7 (incl. bridge)
@@ -52,6 +52,7 @@ if ($SkipCoverage) {
 if ($WithE2E) {
   Invoke-Gate "p0-accept" "scripts/p0-accept.ps1" @()
   Invoke-Gate "compare-models" "scripts/compare-models.ps1" @()
+  Invoke-Gate "replay" "scripts/replay-accept.ps1" @()
 }
 
 Write-Output ""
@@ -94,6 +95,7 @@ if ($fail -gt 0) {
 }
 Write-Output "RELEASE_READY: YES"
 exit 0
+
 
 
 

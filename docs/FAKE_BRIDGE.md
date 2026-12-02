@@ -9,7 +9,7 @@
 | | 之前 | 现在 |
 | --- | --- | --- |
 | 单测条数 | 20 | 45 |
-| 覆盖率 | 188/723 = 27.4% | 677/1127 = 60.1% |
+| 覆盖率 | 188/723 = 27.4% | 745/1220 = 61.1% |
 | `core/session.mbt` | 0/128 | 88/126 |
 | `core/explore.mbt` | 0/55 | 48/55 |
 | `core/replay.mbt` | — | 149/248 |
@@ -166,7 +166,7 @@ scripts\check-bridge.ps1        # GATE_PASS bridge: 21 file(s) scanned, no bypas
 `sleep` 纪律不变：`gpw_sleep` 只在 `core/wait.mbt` 的 `WaitClock::real()` 里出现，
 `check-sleep.ps1` 继续守着。
 
-覆盖率阈值从 25 提到 **55**（实测 60.1%）。低于 55 说明新代码没接缝就合进去了。
+覆盖率阈值从 25 提到 **55**（实测 61.1%）。低于 55 说明新代码没接缝就合进去了。
 
 ## 7. 覆盖率账（实测）
 
@@ -175,7 +175,7 @@ core\session.mbt   88/126      core\explore.mbt   48/55     core\replay.mbt  149
 core\fake.mbt      71/89       core\model.mbt     74/78     core\snapshot.mbt 75/107
 core\uia.mbt       24/54       shared\dto.mbt     55/59     core\bridge.mbt   0/24
 core\locator.mbt   全绿        cli\main.mbt        0/192
-Total: 677/1127 = 60.1%
+Total: 745/1220 = 61.1%
 ```
 
 `bridge.mbt` 的 0/24 是**故意的**：那 24 行全是真桥闭包体，执行就等于碰 COM，
@@ -188,7 +188,7 @@ Total: 677/1127 = 60.1%
 | R1 已完成 | `Bridge` 缝 + `Session::open_with` + 17 操作真桥 | p0 11/11 不变；session 9 条假桥测试全绿 |
 | R2 已完成 | 假桥 + 假时钟 + 录制（JSONL）+ CLI `record` 参数 | 真实运行产出 12 行合法 JSONL |
 | R3 已完成 | `Bridge::replay` + miss 语义 | 录制→回放等价；两遍 wire 逐字节相同；op/参数/用尽三类 miss 各自变红 |
-| R3.1 待做 | `cli replay <record> <out>` 驱动 | 需要从录制里读 launch/bind 输入，否则严格匹配会自相矛盾 |
+| R3.1 已完成 | `cli replay <record> <out>` 驱动 + `replay-accept.ps1` | 12/12 行消费、`REPLAY_OK`、回放 wire 与真实运行逐字节相同（2904 字节） |
 | R4 已完成 | 定位链回退（`LocatorChain::resolve` 本来就经 `Session::locate`，无需新缝，只缺测试） | `locator.mbt` 全绿；顺序断言 3 条 |
 | R5 已完成 | 第 7 门禁 `check-bridge.ps1` + 阈值 55 固化 | 故意违规被抓住并报行号；`release-ready` 8→9 门禁 |
 
@@ -199,6 +199,6 @@ Total: 677/1127 = 60.1%
    只模拟返回码。这类语义要等真实录制里出现过，才值得编码进脚本。
 3. 录制目前只覆盖 `Session` 层，不含 `p0check.rs` 的直连调用；后者仍是端到端门禁的领地。
 4. `cli/main.mbt` 仍是 0 覆盖：它的价值主要在"参数解析 + 打印格式"，优先级低于 R3/R4。
-5. 回放没有 CLI 驱动（R3.1）：桥层回放已经严格，但驱动一个真实会话说到底要知道
-   launch/bind 的原始输入，否则第一次调用就会被参数匹配判死。要么让驱动从录制读输入，
-   要么给 launch/bind 开"只校验 op"的白名单——后者等于给严格性开口子，暂时不做。
+5. 回放的驱动必须"按录制喂输入"：`cli replay` 先 `peek_op`/`peek_args`，把录制里的
+   launch/bind 参数原样传回会话。想省这一步就只能给 launch/bind 开"只校验 op"的白名单，
+   那等于给严格性开口子，不做。

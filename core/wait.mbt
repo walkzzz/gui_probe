@@ -20,6 +20,26 @@ pub fn WaitClock::real() -> WaitClock {
 }
 
 ///|
+/// 回放用虚拟时钟：不睡觉，时间只在 sleep 时按请求的毫秒前进。
+/// 这样"同一份录制跑几轮 settle"是确定的，回放不会被机器快慢改变轮数。
+pub struct VirtualClock {
+  mut t : Int64
+}
+
+///|
+pub fn VirtualClock::new() -> VirtualClock {
+  { t: 0L }
+}
+
+///|
+pub fn VirtualClock::clock(self : VirtualClock) -> WaitClock {
+  {
+    now: fn() { self.t },
+    sleep_ms: fn(ms) { self.t = self.t + ms.to_int64() },
+  }
+}
+
+///|
 /// 单调毫秒时钟（GetTickCount64），只用于算超时，不做绝对时间语义。
 pub fn now_ms() -> Int64 {
   gpw_ticks()

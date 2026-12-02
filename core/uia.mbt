@@ -62,7 +62,16 @@ extern "C" fn gpw_ticks() -> Int64 = "gpw_ticks"
 extern "C" fn gpw_write_file(path : Bytes, content : Bytes) -> Int32 = "gpw_write_file"
 
 #borrow(path)
+extern "C" fn gpw_read_file(path : Bytes) -> Bytes = "gpw_read_file"
+
+#borrow(path)
 extern "C" fn gpw_mkdirp(path : Bytes) -> Int32 = "gpw_mkdirp"
+
+///|
+/// 读整个文件为字符串（UTF-8）。失败返回空串——调用方据此判"没读到"。
+pub fn read_text_file(path : String) -> String {
+  text_of(gpw_read_file(bytes_of(path)))
+}
 
 ///|
 /// 覆盖写一个 UTF-8 文本文件，父目录不存在时先建。
@@ -179,5 +188,6 @@ pub fn text_of(b : Bytes) -> String {
 pub fn bytes_of(s : String) -> Bytes {
   @utf8.encode(s)
 }
+
 
 

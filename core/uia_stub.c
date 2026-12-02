@@ -221,3 +221,42 @@ int32_t gpw_mkdirp(moonbit_bytes_t path) {
 }
 
 
+
+/* 读整个文件为字符串（UTF-8 原样）。调用方负责释放。 */
+static char *read_whole_file(const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (f == NULL) {
+    return NULL;
+  }
+  fseek(f, 0, SEEK_END);
+  long n = ftell(f);
+  fseek(f, 0, SEEK_SET);
+  if (n < 0) {
+    fclose(f);
+    return NULL;
+  }
+  char *buf = (char *)malloc((size_t)n + 1);
+  if (buf == NULL) {
+    fclose(f);
+    return NULL;
+  }
+  if (n > 0 && fread(buf, 1, (size_t)n, f) != (size_t)n) {
+    free(buf);
+    fclose(f);
+    return NULL;
+  }
+  buf[n] = '\0';
+  fclose(f);
+  return buf;
+}
+
+/* 读文件：返回内容（失败返回空 Bytes，由 MoonBit 侧判空）。 */
+moonbit_bytes_t gpw_read_file(moonbit_bytes_t path) {
+  char *p = dup_bytes(path);
+  if (p == NULL) {
+    return take_string(NULL);
+  }
+  char *content = read_whole_file(p);
+  free(p);
+  return take_string(content);
+}

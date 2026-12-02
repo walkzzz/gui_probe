@@ -242,6 +242,26 @@ pub fn ReplayState::consumed(self : ReplayState) -> Int {
 }
 
 ///|
+/// 下一行要什么 op（空串表示脚本已用尽）。驱动用：先问 op，再拿 args 喂调用。
+pub fn ReplayState::peek_op(self : ReplayState) -> String {
+  if self.idx >= self.lines.length() {
+    ""
+  } else {
+    self.lines[self.idx].op
+  }
+}
+
+///|
+/// 下一行的参数（未校验）。驱动用，回放桥内部的校验不依赖它。
+pub fn ReplayState::peek_args(self : ReplayState) -> Array[String] {
+  if self.idx >= self.lines.length() {
+    []
+  } else {
+    self.lines[self.idx].args
+  }
+}
+
+///|
 pub fn ReplayState::total(self : ReplayState) -> Int {
   self.lines.length()
 }
