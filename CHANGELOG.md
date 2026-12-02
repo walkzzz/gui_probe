@@ -9,6 +9,31 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.8] - 2026-12-02
+
+给看板加一层"人眼之外"的验收：用 Playwright 打开真实渲染的页面，逐项对快照。
+
+### 新增
+
+- `tests/site/`：Playwright 页面测试（8 条有效用例 + 1 条可选线上检查），期望值全部来自
+  `data/store-snapshot.json` 与 `moon.mod`，页面与快照不一致即失败。覆盖标题/版本、4 个 KPI、
+  门禁矩阵逐格（含老 run 独有门禁在最新列应是 `·`）、运行记录行数与首行、证据清单、
+  页脚 5 个链接、390px 窄屏无横向滚动且 KPI 变 2 列，并留一张全页截图。
+- `.github/workflows/site.yml`：ubuntu + chromium 跑同一套用例；单独成流，页面挂掉不会把
+  "门禁/单测"那条 `ci` 一起标红。
+
+### 修复
+
+- `tests/site/serve.mjs`：建站必须在 webServer 启动之前。Playwright 是先等 webServer 就绪、
+  再跑 `globalSetup`，把 build 放在 `globalSetup` 里在干净 checkout 上会先 404 到超时——
+  本机没暴露只是因为 `site/` 早就构建过。
+- `build_site.py` 给三张表套 `.tw` 横向滚动容器，窄屏不再撑破页面（测试第 7 条即此回归）。
+
+### 验收
+
+默认 8 门禁全绿（`RELEASE_READY: YES`，覆盖率 745/1220 = 61.1%，replay 12 次调用 wire 一致），
+本机 `npm test` 8 passed / 1 skipped；远端 `site` 工作流 passing。
+
 ## [0.1.7] - 2026-12-02
 
 修 CI 的第一个真问题：链接路径不能写死某台机器的盘符。
