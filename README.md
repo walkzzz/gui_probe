@@ -134,10 +134,11 @@ nodes=14 truncated=false depth=2 capped=true weak=4
 迭代固定顺序：改代码 → `check-deny-warn` → `check-bridge` → `check-tests` → `check-coverage` → 端到端。最终由 `release-ready` 一票通过：
 
 ```powershell
-scripts\release-ready.ps1              # 8 个门禁：deny-warn / version / sleep / md-links / bridge / tests / coverage / replay
+scripts\release-ready.ps1              # 9 个门禁：deny-warn / version / sleep / md-links / bridge / tests / coverage / site / replay
 scripts\release-ready.ps1 -WithE2E     # 再加 p0-accept + compare-models
 scripts\release-ready.ps1 -SkipCoverage
-scripts\release-ready.ps1 -SkipReplay -NoStore   # 无桌面环境的 CI 用：跳过回放与入库
+scripts\release-ready.ps1 -SkipSite             # 跳过页面测试（没有 node 的机器）
+scripts\release-ready.ps1 -SkipReplay -SkipSite -NoStore   # 无桌面/无浏览器的 CI 用：跳过回放、页面测试与入库
 ```
 
 铁律：
@@ -156,7 +157,7 @@ scripts\release-ready.ps1 -SkipReplay -NoStore   # 无桌面环境的 CI 用：�
 
 | 工作流 | 触发 | 跑什么 | 不跑什么 |
 |---|---|---|---|
-| `.github/workflows/ci.yml` | push master / PR / 手动 | windows-latest：装 MoonBit + MSVC + Rust → 构建桥与 CLI → `release-ready -SkipReplay -NoStore`（静态门禁 + 单测 + 覆盖率），上传 `coverage.txt` | `p0-accept` / `compare-models` / `replay`：都要真开记事本，托管 runner 没有交互桌面 |
+| `.github/workflows/ci.yml` | push master / PR / 手动 | windows-latest：装 MoonBit + MSVC + Rust → 构建桥与 CLI → `release-ready -SkipReplay -SkipSite -NoStore`（静态门禁 + 单测 + 覆盖率），上传 `coverage.txt` | `p0-accept` / `compare-models` / `replay`：都要真开记事本，托管 runner 没有交互桌面；`site` 由 `site.yml` 单独跑，不重复下载 chromium |
 | `.github/workflows/pages.yml` | push master / 手动 | ubuntu：`scripts/build_site.py` 读 `data/store-snapshot.json` 渲染质量看板 → 发 GitHub Pages | 不读 db、不跑测试 |
 | `.github/workflows/release.yml` | push tag `v*.*.*` | 从 CHANGELOG 抽该版本段落当 Release 正文，附 `data/store-snapshot.json` | 不重复跑测试（CI 已在 master 验过） |
 

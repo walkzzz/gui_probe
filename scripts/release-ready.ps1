@@ -8,17 +8,20 @@
 #   4b) bridge      (gp_*/gpw_* only in uia/bridge/replay/wait)
 #   5) tests        (native unit tests, 0 failed)
 #   6) coverage     (MUST run alone: no other moon command in parallel)
-#   6b) replay      (record -> replay -> wire byte-identical; opens notepad once)
+#   6b) site        (playwright opens the dashboard and diffs it against the snapshot)
+#   6c) replay      (record -> replay -> wire byte-identical; opens notepad once)
 #   7) optional end-to-end (p0-accept + compare-models)
 #
 # Usage:
-#   scripts/release-ready.ps1                 # gates 1-6b (incl. bridge + replay)
+#   scripts/release-ready.ps1                 # gates 1-6c (incl. bridge + site + replay)
 #   scripts/release-ready.ps1 -WithE2E        # + p0-accept + compare-models
 #   scripts/release-ready.ps1 -SkipCoverage   # fast path while iterating
-#   scripts/release-ready.ps1 -SkipReplay -NoStore   # headless CI (no desktop, no db)
+#   scripts/release-ready.ps1 -SkipSite        # skip the dashboard's browser tests
+#   scripts/release-ready.ps1 -SkipReplay -SkipSite -NoStore   # headless CI (no desktop/browser/db)
 param(
   [switch]$WithE2E,
   [switch]$SkipCoverage,
+  [switch]$SkipSite,
   [switch]$SkipReplay,
   [switch]$NoStore,
   [int]$MinCoverage = 55
@@ -51,6 +54,16 @@ if ($SkipCoverage) {
   Write-Output "(coverage skipped by -SkipCoverage)"
 } else {
   Invoke-Gate "coverage" "scripts/check-coverage.ps1" @("-MinPercent", "$MinCoverage")
+}
+
+# 看板页面也是门禁：页面对不上快照，等于对外展示的证据是错的。
+# 代价是 3-5 秒（浏览器已缓存），换来"每个 KPI/每格门禁/每行记录都真的渲染出来了"。
+# 没有 node 就红，不静默跳过；CI 上由独立的 site 工作流覆盖，所以那里用 -SkipSite。
+if ($SkipSite) {
+  Write-Output ""
+  Write-Output "(site skipped by -SkipSite：页面测试由 site 工作流单独跑)"
+} else {
+  Invoke-Gate "site" "scripts/check-site.ps1" @()
 }
 
 # 回放是默认门禁：它证明"录制/回放这条缝没走样"，而这是桥接设计的地基。

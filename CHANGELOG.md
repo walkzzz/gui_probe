@@ -9,6 +9,28 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.9] - 2026-12-02
+
+页面测试从"单独一条工作流"升为默认发布门禁：页面对不上快照，就不许发版。
+
+### 新增
+
+- `scripts/check-site.ps1`：门禁脚本。找不到 node/npm 直接红（不静默跳过），依赖缺失时自动
+  `npm ci`，浏览器没缓存才拉一次 chromium，然后跑 `npm test`。
+- `release-ready` 默认链变成 **9 门禁**：`deny-warn / version / sleep / md-links / bridge / tests /
+  coverage / site / replay`；新增 `-SkipSite` 供没有 node 的机器显式跳过，并打印一行说明。
+
+### 调整
+
+- `ci.yml` 改为 `-SkipReplay -SkipSite -NoStore`：页面测试由 `site.yml` 单独跑，不重复下载 chromium，
+  两条流的失败含义仍然分开。
+- README 的门禁清单与工作流表同步到 9 门禁 / `site` 的归属。
+
+### 验收
+
+默认 9 门禁全绿（`RELEASE_READY: YES`，覆盖率 61.1%，replay 12 次调用 wire 一致，site 8 条用例通过），
+快照刷新为 runs=23 / gates=162 / artifacts=67；线上 <https://walkzzz.github.io/gui_probe/> 已返回 200 且内容为 0.1.8。
+
 ## [0.1.8] - 2026-12-02
 
 给看板加一层"人眼之外"的验收：用 Playwright 打开真实渲染的页面，逐项对快照。

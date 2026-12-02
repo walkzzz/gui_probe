@@ -1,0 +1,51 @@
+# Gate: site —— 质量看板页面的真实浏览器验收（Playwright）。
+#
+# 为什么它是门禁而不是"顺手脚本"：看板是质量证据的展示层。页面对不上快照，
+# 等于证据在骗人；这种错只有真开一次浏览器才看得见。
+#
+# 前置：node / npm。缺了就红，不静默跳过——"跳过了但说跑过"比失败更坏。
+# 浏览器：缓存没有时拉一次 chromium（约 130MB，之后命中缓存，秒过）。
+# 线上用例（SITE_URL）默认不跑：发布门禁验的是"当前仓库渲染出的页面"，
+# 线上是否同步由 pages 工作流负责。要看线上就设 SITE_URL 再单独跑一次。
+
+$ErrorActionPreference = "Continue"
+$root = Split-Path -Parent $PSScriptRoot
+$siteDir = Join-Path $root "tests\site"
+Set-Location $siteDir
+
+$node = Get-Command node -ErrorAction SilentlyContinue
+if (-not $node) {
+  Write-Output "GATE_FAIL site: 找不到 node（页面测试需要 Node.js 18+）"
+  exit 1
+}
+$npm = Get-Command npm -ErrorAction SilentlyContinue
+if (-not $npm) {
+  Write-Output "GATE_FAIL site: 找不到 npm"
+  exit 1
+}
+Write-Output ("node {0} / npm {1}" -f (& node -v), (& npm -v))
+
+if (-not (Test-Path "node_modules")) {
+  Write-Output "npm ci（首次安装页面测试依赖）..."
+  & npm ci
+  if ($LASTEXITCODE -ne 0) {
+    Write-Output "GATE_FAIL site: npm ci 失败"
+    exit 2
+  }
+}
+
+# 已缓存时这一步是空操作；没缓存时下载 chromium
+& npx playwright install chromium 2>&1 | Select-Object -Last 3
+if ($LASTEXITCODE -ne 0) {
+  Write-Output "GATE_FAIL site: chromium 安装失败"
+  exit 3
+}
+
+& npm test -- --reporter=list 2>&1 | Select-Object -Last 14
+if ($LASTEXITCODE -ne 0) {
+  Write-Output "GATE_FAIL site: 页面用例未全绿（报告见 tests/site/playwright-report）"
+  exit 4
+}
+
+Write-Output "GATE_PASS site: playwright 用例全绿"
+exit 0
