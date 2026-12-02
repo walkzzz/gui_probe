@@ -140,6 +140,7 @@ scripts\release-ready.ps1 -SkipCoverage
 2. 版本真值只有 `moon.mod`；`shared/version.mbt` 是生成物，用 `scripts/sync-version.ps1` 重建，`-Check` 会校验它和 `CHANGELOG.md` 里的 `[版本]` 一致。
 3. 所有等待只走 `core/wait.mbt`；`check-sleep.ps1` 会发现裸 sleep。
 4. 每个门禁结论都会自动写进成果库（stage=`release-ready`），退化能回溯。
+5. `tests/golden/p0-report.json` 是**当次运行的证据**，里面带 pid / rss / 字节数这类易变字段，所以每次跑完都会 diff；判断回归看 `passed/total` 和条目名，不要拿整篇 JSON 当基准比对。
 
 ## 成果库（DBX / SQLite）
 
