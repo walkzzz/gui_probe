@@ -98,4 +98,4 @@ jobs:
       - name: verify deployed page
         env:
           SITE_URL: ${{ needs.deploy.outputs.page_url }}
-        run: npx playwright test -g "线上 Pages"")
+        run: npx playwright test -g "线上 Pages"
