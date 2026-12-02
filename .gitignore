@@ -15,6 +15,7 @@ native/**/target/
 
 # 临时产物
 draft/
+site/
 *.log
 *.tmp
 

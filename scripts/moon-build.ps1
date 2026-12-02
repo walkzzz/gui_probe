@@ -4,12 +4,13 @@
 # 而 cl 通常不在 PATH。这里先进 vcvars64，再调 moon build。
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'vcvars.ps1')
 $root = Split-Path -Parent $PSScriptRoot
-$vs = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat'
+$vs = Get-VcVarsPath
 
-if (-not (Test-Path $vs)) {
-  Write-Output "找不到 vcvars64.bat: $vs"
-  Write-Output "请确认 BuildTools 已安装 C++ 组件，或把脚本里的路径改成你的。"
+if (-not $vs) {
+  Write-Output "找不到 vcvars64.bat（vswhere 也问不到 VC 工具）"
+  Write-Output "请确认装有 Visual Studio C++ 组件（BuildTools 或完整 VS）。"
   exit 1
 }
 

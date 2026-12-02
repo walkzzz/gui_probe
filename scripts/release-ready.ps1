@@ -15,9 +15,12 @@
 #   scripts/release-ready.ps1                 # gates 1-6b (incl. bridge + replay)
 #   scripts/release-ready.ps1 -WithE2E        # + p0-accept + compare-models
 #   scripts/release-ready.ps1 -SkipCoverage   # fast path while iterating
+#   scripts/release-ready.ps1 -SkipReplay -NoStore   # headless CI (no desktop, no db)
 param(
   [switch]$WithE2E,
   [switch]$SkipCoverage,
+  [switch]$SkipReplay,
+  [switch]$NoStore,
   [int]$MinCoverage = 55
 )
 
@@ -52,7 +55,13 @@ if ($SkipCoverage) {
 
 # 回放是默认门禁：它证明"录制/回放这条缝没走样"，而这是桥接设计的地基。
 # 代价是每次多开一次记事本（约 10 秒），换来"wire 与真实运行逐字节相同"的硬证据。
-Invoke-Gate "replay" "scripts/replay-accept.ps1" @()
+# 无桌面环境（CI runner、session 0）没有记事本可开，用 -SkipReplay 显式跳过并记录在案。
+if ($SkipReplay) {
+  Write-Output ""
+  Write-Output "(replay skipped by -SkipReplay：无桌面环境，需在真机上验收)"
+} else {
+  Invoke-Gate "replay" "scripts/replay-accept.ps1" @()
+}
 
 if ($WithE2E) {
   Invoke-Gate "p0-accept" "scripts/p0-accept.ps1" @()
@@ -70,7 +79,7 @@ foreach ($r in $gates) {
 # 每次发布检查都入库，便于回溯"哪个版本在哪个门禁上退化了"
 # 落盘成果（覆盖率摘要 / p0 报告 / 模型 wire）一并入库，不留只存在于磁盘的证据
 $py = (Get-Command python -ErrorAction SilentlyContinue).Source
-if ($py) {
+if ($py -and -not $NoStore) {
   $argv = @("scripts/store_artifacts.py", "--db", "data/gui_probe.db",
             "--stage", "release-ready",
             "--summary", ("release-ready: {0} gates, {1} failed" -f $gates.Count, $fail))

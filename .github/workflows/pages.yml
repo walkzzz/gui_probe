@@ -1,0 +1,45 @@
+name: pages
+
+# 质量看板：把仓库里的 data/store-snapshot.json 渲染成一页静态站点，发到 GitHub Pages。
+#
+# 只读仓库里已提交的快照，不读 db、不跑测试 —— 页面上的"事实"和 code review
+# 看到的是同一份数据，不会出现"页面上绿、仓库里红"。
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: build dashboard
+        run: python3 scripts/build_site.py --out site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -6,7 +6,9 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$vc = "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+. (Join-Path $PSScriptRoot 'vcvars.ps1')
+$vc = Get-VcVarsPath
+if (-not $vc) { Write-Output "GATE_FAIL tests: 找不到 vcvars64.bat"; exit 1 }
 $bridge = "$root\native\uia_bridge\target\debug"
 if (-not (Test-Path "$bridge\uia_bridge.dll")) {
   Write-Output "GATE_FAIL tests: missing uia_bridge.dll (run scripts/moon-build.ps1 first)"

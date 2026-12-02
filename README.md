@@ -1,5 +1,9 @@
 # gui-probe
 
+[![ci](https://github.com/walkzzz/gui_probe/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/walkzzz/gui_probe/actions/workflows/ci.yml)
+[![pages](https://github.com/walkzzz/gui_probe/actions/workflows/pages.yml/badge.svg?branch=master)](https://walkzzz.github.io/gui_probe/)
+[![release](https://github.com/walkzzz/gui_probe/actions/workflows/release.yml/badge.svg)](https://github.com/walkzzz/gui_probe/releases)
+
 Windows GUI 自动化测试平台。**MoonBit 负责编排与门面，Rust 负责 UIA**，两者之间只有一层平铺的 C ABI。
 
 当前阶段：P0 已跑通（骨架 + 桥 + 记事本闭环），P1 门面初版可用。记事本是唯一的基准 SUT。
@@ -133,6 +137,7 @@ nodes=14 truncated=false depth=2 capped=true weak=4
 scripts\release-ready.ps1              # 8 个门禁：deny-warn / version / sleep / md-links / bridge / tests / coverage / replay
 scripts\release-ready.ps1 -WithE2E     # 再加 p0-accept + compare-models
 scripts\release-ready.ps1 -SkipCoverage
+scripts\release-ready.ps1 -SkipReplay -NoStore   # 无桌面环境的 CI 用：跳过回放与入库
 ```
 
 铁律：
@@ -144,6 +149,30 @@ scripts\release-ready.ps1 -SkipCoverage
    `data/store-snapshot.json`（db 的元数据快照，随仓库入库，db 本身不入库）。
 5. 桥符号（`gp_*`/`gpw_*`）只许出现在 `core/uia.mbt`、`core/bridge.mbt`、`core/replay.mbt`、`core/wait.mbt`；`check-bridge.ps1` 抓的是「符号 + 括号」的真调用，错误串里的 `gp_tree` 引用不算（否则误报 29 处）。
 6. `tests/golden/p0-report.json` 是**当次运行的证据**，里面带 pid / rss / 字节数这类易变字段，所以每次跑完都会 diff；判断回归看 `passed/total` 和条目名，不要拿整篇 JSON 当基准比对。
+
+## 远程 CI/CD 与 Pages
+
+三个工作流，各管一件事，互相不替代：
+
+| 工作流 | 触发 | 跑什么 | 不跑什么 |
+|---|---|---|---|
+| `.github/workflows/ci.yml` | push master / PR / 手动 | windows-latest：装 MoonBit + MSVC + Rust → 构建桥与 CLI → `release-ready -SkipReplay -NoStore`（静态门禁 + 单测 + 覆盖率），上传 `coverage.txt` | `p0-accept` / `compare-models` / `replay`：都要真开记事本，托管 runner 没有交互桌面 |
+| `.github/workflows/pages.yml` | push master / 手动 | ubuntu：`scripts/build_site.py` 读 `data/store-snapshot.json` 渲染质量看板 → 发 GitHub Pages | 不读 db、不跑测试 |
+| `.github/workflows/release.yml` | push tag `v*.*.*` | 从 CHANGELOG 抽该版本段落当 Release 正文，附 `data/store-snapshot.json` | 不重复跑测试（CI 已在 master 验过） |
+
+质量看板：<https://walkzzz.github.io/gui_probe/>（门禁矩阵 + 最近运行 + 证据清单）。
+首次启用需要在仓库 Settings → Pages 里把 Source 选成 **GitHub Actions**（用 `gh api` 也能开：
+`gh api -X POST repos/walkzzz/gui_probe/pages -f build_type=workflow`）。
+
+本地预览看板（不需要网络）：
+
+```powershell
+python scripts\build_site.py          # -> site/index.html
+start site\index.html
+```
+
+CI 与本机的差别只在"桌面项"：CI 用 `-SkipReplay` 明确跳过，并在输出里留一行
+`(replay skipped by -SkipReplay...)`，不假装跑过。
 
 ## 桥接缝（可注入假桥 / 录制）
 

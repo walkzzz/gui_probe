@@ -9,6 +9,34 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.6] - 2026-12-02
+
+远程 CI/CD 落地：门禁搬到 GitHub，质量看板上 Pages，打 tag 自动发版。
+
+### 新增
+
+- `.github/workflows/ci.yml`：windows-latest 上装 MoonBit / MSVC / Rust → 构建桥与 CLI →
+  `release-ready -SkipReplay -NoStore`（静态门禁 + 单测 + 覆盖率）→ 上传 `coverage.txt`。
+- `.github/workflows/pages.yml`：ubuntu 上 `scripts/build_site.py` 读 `data/store-snapshot.json`
+  渲染质量看板（门禁矩阵 / 运行记录 / 证据清单）→ GitHub Pages。
+- `.github/workflows/release.yml`：tag `v*.*.*` 触发，Release 正文取 CHANGELOG 对应段落，
+  附 `data/store-snapshot.json`。
+- `scripts/build_site.py`（纯标准库）：本地也能生成 `site/index.html` 预览；`site/` 不入库。
+- `scripts/changelog_section.py`：按版本抽 CHANGELOG 段落，verify 缺失返回 1。
+- `scripts/vcvars.ps1`：用 `vswhere` 找 vcvars64，替掉脚本里写死的 BuildTools 18 路径，
+  本机与 CI 的 VS 布局不同也能构建。
+
+### 变更
+
+- `release-ready` 增加 `-SkipReplay` / `-NoStore`：无桌面环境（CI）显式跳过桌面项与入库，
+  跳过会在输出里留一行说明，不假装跑过；默认行为不变。
+
+### 验收
+
+本机 `release-ready`（默认，含 replay）8 门禁全绿；三个 workflow 通过 PyYAML 解析；
+`build_site.py` 产出 11KB 页面（最新 run 8/8 门禁、36 行表格）。
+CI 侧的真实结论见仓库 Actions；Pages 需在仓库设置里把 Source 选为 GitHub Actions。
+
 ## [0.1.5] - 2026-12-02
 
 回放从"额外验收"升级为**默认门禁**；成果库开始留可 review 的快照。
