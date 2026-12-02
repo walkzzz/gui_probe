@@ -157,13 +157,27 @@ fn cmd_tree() -> Unit {
 ///|
 /// explore：探索 → 收敛 → 输出 wire（可直接 diff 两次运行）。
 /// `max_nodes` 省略时用 400；撞上限会自动降深度并把 capped=true 打出来。
-fn cmd_explore(out_path : String, max_nodes : Int) -> Unit {
+/// `record_path` 非空时把桥调用序列录成 JSONL（回放素材 + 轨迹证据）。
+fn cmd_explore(out_path : String, max_nodes : Int, record_path : String) -> Unit {
   let cfg = @shared.SessionConfig::default()
-  let session = match @core.Session::open(cfg) {
-    Ok(s) => s
-    Err(e) => {
-      println("open 失败: \{e}")
-      return
+  let mut rec : @core.Recorder? = None
+  let session = if record_path.is_empty() {
+    match @core.Session::open(cfg) {
+      Ok(s) => s
+      Err(e) => {
+        println("open 失败: \{e}")
+        return
+      }
+    }
+  } else {
+    let (b, r) = @core.Bridge::recording(@core.Bridge::real())
+    rec = Some(r)
+    match @core.Session::open_with(b, cfg) {
+      Ok(s) => s
+      Err(e) => {
+        println("open 失败: \{e}")
+        return
+      }
     }
   }
   let pid = match session.launch(notepad_exe(), "[]", "") {
@@ -202,6 +216,13 @@ fn cmd_explore(out_path : String, max_nodes : Int) -> Unit {
       }
       session.release(session.root_ref())
       println("live_handles=\{@core.live_handles()}")
+      match rec {
+        Some(r) => {
+          let ok = @core.write_text_file(record_path, r.text())
+          println("record 写入 \{record_path}：\{if ok { "OK" } else { "FAIL" }}（\{r.count()} 次调用）")
+        }
+        None => ()
+      }
     }
     Err(e) => println("explore 失败: \{e}")
   }
@@ -250,7 +271,12 @@ fn main {
       } else {
         400
       }
-      cmd_explore(out, max_nodes)
+      let record = if argv.length() > 4 {
+        argv[4]
+      } else {
+        ""
+      }
+      cmd_explore(out, max_nodes, record)
     }
     "help" => usage()
     _ => {

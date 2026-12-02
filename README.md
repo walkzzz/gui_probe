@@ -23,13 +23,14 @@ gui-probe/
 ├── moon.mod              MoonBit 模块根（preferred_target = native）
 ├── shared/               纯数据契约：SessionConfig / ExploreConfig / Locator / Prop / Rect
 ├── core/                 UIA 门面：extern 声明 + uia_stub.c + Session / Snapshot / LocatorChain
-├── cli/                  moon 原生可执行包（doctor、tree 子命令）
+│                         + bridge.mbt（可注入缝）/ fake.mbt（假桥+假时钟）/ replay.mbt（录制）
+├── cli/                  moon 原生可执行包（doctor、tree、explore、version）
 ├── mcp/                  （占位）MCP 服务器，P7
 ├── backend/ frontend/    （占位）桌面端外壳与面板，P6
 ├── native/uia_bridge/    Rust UIA 桥（C ABI 导出 + p0check 验收程序）
-├── scripts/              构建与验收脚本
+├── scripts/              构建与验收脚本 + 门禁 + 成果入库
 ├── tests/                samples（标注基线）、golden（验收产物）、fixtures、lint
-├── docs/                 ROADMAP、SPRINT
+├── docs/                 ROADMAP、SPRINT、DATASTORE、FAKE_BRIDGE（桥接缝设计）
 └── draft/                临时产物（不入库）
 ```
 
@@ -141,6 +142,29 @@ scripts\release-ready.ps1 -SkipCoverage
 3. 所有等待只走 `core/wait.mbt`；`check-sleep.ps1` 会发现裸 sleep。
 4. 每个门禁结论都会自动写进成果库（stage=`release-ready`），退化能回溯。
 5. `tests/golden/p0-report.json` 是**当次运行的证据**，里面带 pid / rss / 字节数这类易变字段，所以每次跑完都会 diff；判断回归看 `passed/total` 和条目名，不要拿整篇 JSON 当基准比对。
+
+## 桥接缝（可注入假桥 / 录制）
+
+`Session` 的所有桥调用都过 `core/bridge.mbt` 的 `Bridge`（17 个操作）。生产走 `Bridge::real()`，
+测试走 `Bridge::fake(trees)`，两者行为差异只来自注入的脚本：
+
+```moonbit
+let (b, st) = Bridge::fake([tree_v1, tree_v2, tree_v2])   // 前两棵不同 = 模拟抖动
+let s = Session::open_with(b, cfg)
+```
+
+`FakeState` 记每次调用的 op 名，可以断言"未绑定时不许采集"这类纪律（`st.count("tree") == 0`）。
+`TestClock` 换掉等待时钟后，`settle` 不真睡，"抖动 3 轮"是确定的 50ms / 2 polls。
+
+录制（真实运行的桥轨迹，JSONL 一行一次调用）：
+
+```powershell
+cli.exe explore draft\_p1\explore_d.txt 400 draft\_p1\record_a.jsonl
+# record 写入 draft\_p1\record_a.jsonl：OK（12 次调用）
+```
+
+格式、假桥纪律、回放匹配语义与 R1–R5 计划见 `docs/FAKE_BRIDGE.md`。
+覆盖率因此从 27.4% 提到 **54.8%**（`core/session.mbt` 0→83/126，`core/explore.mbt` 0→48/55）。
 
 ## 成果库（DBX / SQLite）
 

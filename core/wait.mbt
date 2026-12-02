@@ -6,15 +6,23 @@
 //   3) 返回值要带 waited_ms / polls，方便把等待写进报告而不是靠猜。
 
 ///|
-/// 单调毫秒时钟（GetTickCount64），只用于算超时，不做绝对时间语义。
-pub fn now_ms() -> Int64 {
-  gpw_ticks()
+/// 等待用的时钟。测试里换成假时钟，`settle` 就不用真的睡：回放/假桥能立刻跑完
+/// 一个"界面抖动 3 轮才稳定"的场景，且耗时断言是确定的。
+pub struct WaitClock {
+  now : () -> Int64
+  sleep_ms : (Int) -> Unit
 }
 
 ///|
-/// 睡眠。只给本文件的轮询用，其它模块请调 `wait_until` / `settle`。
-fn sleep_ms(ms : Int) -> Unit {
-  gpw_sleep(Int32(ms))
+/// 真时钟：GetTickCount64 + Win32 Sleep。
+pub fn WaitClock::real() -> WaitClock {
+  { now: fn() { gpw_ticks() }, sleep_ms: fn(ms) { gpw_sleep(Int32(ms)) } }
+}
+
+///|
+/// 单调毫秒时钟（GetTickCount64），只用于算超时，不做绝对时间语义。
+pub fn now_ms() -> Int64 {
+  gpw_ticks()
 }
 
 ///|
@@ -23,21 +31,28 @@ pub struct WaitOpts {
   timeout_ms : Int
   interval_ms : Int
   stable_n : Int
+  clock : WaitClock
 }
 
 ///|
 pub fn WaitOpts::new(timeout_ms : Int, interval_ms : Int) -> WaitOpts {
-  { timeout_ms: timeout_ms, interval_ms: interval_ms, stable_n: 2 }
+  { timeout_ms, interval_ms, stable_n: 2, clock: WaitClock::real() }
+}
+
+///|
+/// 换时钟：只影响本 opts 的轮询，全局睡眠出口仍然是 `gpw_sleep`。
+pub fn WaitOpts::with_clock(self : WaitOpts, clock : WaitClock) -> WaitOpts {
+  { timeout_ms: self.timeout_ms, interval_ms: self.interval_ms, stable_n: self.stable_n, clock }
 }
 
 ///|
 pub fn WaitOpts::default() -> WaitOpts {
-  { timeout_ms: 4000, interval_ms: 100, stable_n: 2 }
+  { timeout_ms: 4000, interval_ms: 100, stable_n: 2, clock: WaitClock::real() }
 }
 
 ///|
 pub fn WaitOpts::fast() -> WaitOpts {
-  { timeout_ms: 1500, interval_ms: 50, stable_n: 2 }
+  { timeout_ms: 1500, interval_ms: 50, stable_n: 2, clock: WaitClock::real() }
 }
 
 ///|
@@ -76,18 +91,18 @@ pub fn[T] wait_until(
   done : (T) -> Bool,
   opts : WaitOpts,
 ) -> WaitOutcome[T] {
-  let start = now_ms()
+  let start = (opts.clock.now)()
   let mut polls = 1
   let mut v = probe()
-  while !done(v) && (now_ms() - start).to_int() < opts.timeout_ms {
-    sleep_ms(opts.interval_ms)
+  while !done(v) && ((opts.clock.now)() - start).to_int() < opts.timeout_ms {
+    (opts.clock.sleep_ms)(opts.interval_ms)
     v = probe()
     polls = polls + 1
   }
   {
     value: v,
-    waited_ms: (now_ms() - start).to_int(),
-    polls: polls,
+    waited_ms: ((opts.clock.now)() - start).to_int(),
+    polls,
     timed_out: !done(v),
   }
 }
@@ -99,13 +114,13 @@ pub fn settle(
   signature : () -> String,
   opts : WaitOpts,
 ) -> WaitOutcome[String] {
-  let start = now_ms()
+  let start = (opts.clock.now)()
   let mut polls = 1
   let mut prev = signature()
   let mut same = 1
   let mut last = prev
-  while same < opts.stable_n && (now_ms() - start).to_int() < opts.timeout_ms {
-    sleep_ms(opts.interval_ms)
+  while same < opts.stable_n && ((opts.clock.now)() - start).to_int() < opts.timeout_ms {
+    (opts.clock.sleep_ms)(opts.interval_ms)
     last = signature()
     polls = polls + 1
     if last == prev {
@@ -117,8 +132,8 @@ pub fn settle(
   }
   {
     value: last,
-    waited_ms: (now_ms() - start).to_int(),
-    polls: polls,
+    waited_ms: ((opts.clock.now)() - start).to_int(),
+    polls,
     timed_out: same < opts.stable_n,
   }
 }

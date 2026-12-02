@@ -16,7 +16,7 @@
 param(
   [switch]$WithE2E,
   [switch]$SkipCoverage,
-  [int]$MinCoverage = 25
+  [int]$MinCoverage = 50
 )
 
 $ErrorActionPreference = "Continue"
@@ -92,3 +92,4 @@ if ($fail -gt 0) {
 }
 Write-Output "RELEASE_READY: YES"
 exit 0
+

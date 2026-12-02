@@ -2,6 +2,34 @@
 
 版本真值只有一处：`moon.mod` 的 `version`。`shared/version.mbt` 由 `scripts/sync-version.ps1` 生成，禁止手改；本文件的 `[版本]` 标题由 `scripts/sync-version.ps1 -Check` 校验。
 
+## [0.2.0] - 2026-12-02
+
+桥接缝落地：逻辑可注入、轨迹可录制，覆盖率从 27.4% 提到 54.8%。
+
+### 新增
+
+- `core/bridge.mbt`：`Bridge` 17 操作调用面 + `Bridge::real()`；`Session::open_with` 接受注入，
+  `Session::open` 行为与 0.1.0 逐字节等价。
+- `core/fake.mbt`：脚本化假桥 `Bridge::fake(trees)` + `FakeState`（调用轨迹、失败注入方法）
+  + `TestClock` 假时钟（`settle` 不再真睡）+ `fake_tree`/`fake_node` 树构造器。
+- `core/replay.mbt`：录制桥 `Bridge::recording(inner)`，输出 JSONL（`op`/`args`/`ret`/`out`），
+  文本转义、一行一次调用。
+- `cli explore <out> [max_nodes] [record.jsonl]`：真实运行可同时落一份桥调用轨迹。
+- 单测 20 → 37 条：session 9 条（绑定/采集/定位/属性/动作/释放 + 纪律断言）、
+  explore 5 条（收敛/降深度/抖动/角色统计/错误）、replay 3 条（行为不变/合法 JSON/转义）。
+- `docs/FAKE_BRIDGE.md`：缝的位置、假桥纪律、JSONL 格式、回放匹配语义、R1–R5 计划、已知限制。
+
+### 变更
+
+- `WaitOpts` 增加 `clock`（`WaitClock`），`wait_until`/`settle` 改走注入时钟；生产仍用 `WaitClock::real()`。
+- 覆盖率阈值 25% → 50%（`check-coverage.ps1` / `release-ready.ps1`）。
+
+### 已知限制
+
+- `Bridge::real()` 闭包体保持 0 覆盖（执行即碰 COM），由端到端门禁覆盖。
+- 回放（`Bridge::replay`）尚未实现，格式已锁定（R3）。
+- `core/locator.mbt` 未接缝，仍 0 覆盖（R4）。
+
 ## [0.1.0] - 2026-12-02
 
 首个可用版本：P0 闭环 + P1 探索器。
