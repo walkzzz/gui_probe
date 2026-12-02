@@ -65,23 +65,23 @@ Sprint 1 DoD：
 
 额外落地（原计划外）：
 
-1. **单测与门禁**：37 条 MoonBit 白盒测试全绿；`scripts/` 下 6 个门禁（deny-warn / version / sleep / md-links / tests / coverage）+ `release-ready` 一票通过，实测 `RELEASE_READY: YES`。
+1. **单测与门禁**：45 条 MoonBit 白盒测试全绿；`scripts/` 下 7 个门禁（deny-warn / version / sleep / md-links / bridge / tests / coverage）+ `release-ready` 一票通过，实测 `RELEASE_READY: YES`。
 2. **版本单一真源**：`moon.mod` → `shared/version.mbt`（生成物，禁止手改）→ `CHANGELOG.md` 的 `[版本]`，由 `sync-version.ps1 -Check` 三方对齐校验。
 3. **成果库**：`scripts/store_artifacts.py` 等把报告/模型/门禁/日志写进 `data/gui_probe.db`，并注册为 DBX 连接 `gui-probe store`，DBX MCP 查询实测可用；`release-ready` 每次自动把覆盖率/报告/wire 一起入库。
-4. **桥接缝**（0.2.0）：`core/bridge.mbt` 17 操作 + `core/fake.mbt` 假桥/假时钟 + `core/replay.mbt` 录制，覆盖率 27.4% → 54.8%，阈值提到 50。设计见 `docs/FAKE_BRIDGE.md`。
+4. **桥接缝**（0.2.0–0.3.0）：`core/bridge.mbt` 17 操作 + `core/fake.mbt` 假桥/假时钟 + `core/replay.mbt` 录制与回放，覆盖率 27.4% → 60.1%，阈值 55；第 7 门禁 `check-bridge.ps1` 守住「不许绕过缝」。设计见 `docs/FAKE_BRIDGE.md`。
 
 覆盖率基线（`moon test --enable-coverage --target native --no-parallelize` 之后 `moon coverage report -f summary`）：
 
 ```
-core\session.mbt: 83/126   core\explore.mbt: 48/55    core\replay.mbt: 63/118
-core\fake.mbt: 67/85      core\model.mbt: 74/78      core\snapshot.mbt: 75/107
-core\uia.mbt: 21/54       shared\dto.mbt: 55/59       core\bridge.mbt: 0/24
-core\locator.mbt: 0/27    cli\main.mbt: 0/192
-Total: 533/972 = 54.8%
+core\session.mbt: 88/126   core\explore.mbt: 48/55    core\replay.mbt: 149/248
+core\fake.mbt: 71/89      core\model.mbt: 74/78      core\snapshot.mbt: 75/107
+core\uia.mbt: 24/54       shared\dto.mbt: 55/59       core\bridge.mbt: 0/24
+core\locator.mbt: 全绿    cli\main.mbt: 0/192
+Total: 677/1127 = 60.1%
 ```
 
-阈值 50：`bridge.mbt` 的 0/24 是真桥闭包（执行即碰 COM，只能靠端到端门禁），
-`locator.mbt` 与 `cli` 待接缝（R4 / 后续）。
+阈值 55：`bridge.mbt` 的 0/24 是真桥闭包（执行即碰 COM，只能靠端到端门禁）；
+`cli` 仍是 0（参数解析/打印，优先级低）；回放 CLI 驱动待做（R3.1）。
 
 ## Sprint 2（第 2–3 周）：用例内核 + 快照差异
 

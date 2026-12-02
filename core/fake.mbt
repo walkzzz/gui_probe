@@ -18,6 +18,7 @@ pub struct FakeState {
   mut last_err : String
   mut prop_value : String
   mut find_ref : Int
+  mut find_seq : Array[Int]
   mut set_value_code : Int
   mut tree_code_override : Int
   launched_pid : Int
@@ -91,6 +92,7 @@ pub fn Bridge::fake(trees : Array[String]) -> (Bridge, FakeState) {
     last_err: "",
     prop_value: "",
     find_ref: 0,
+    find_seq: [],
     set_value_code: 0,
     tree_code_override: 0,
     launched_pid: 4242,
@@ -139,6 +141,11 @@ pub fn Bridge::fake(trees : Array[String]) -> (Bridge, FakeState) {
     find: fn(root, locator_json) {
       ignore((root, locator_json))
       st.calls_log.push("find")
+      if !st.find_seq.is_empty() {
+        let v = st.find_seq[0]
+        st.find_seq = st.find_seq[1:].to_owned()
+        return v
+      }
       st.find_ref
     },
     prop: fn(r, code) {
@@ -270,5 +277,13 @@ pub fn fake_node(
 }
 
 
+
+
+
+///|
+/// 按次序给 `find` 一串应答：用来测"第一个定位器落空、第二个命中"这种回退顺序。
+pub fn FakeState::answer_find_seq(self : FakeState, refs : Array[Int]) -> Unit {
+  self.find_seq = refs
+}
 
 

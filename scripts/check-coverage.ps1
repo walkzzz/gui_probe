@@ -1,7 +1,7 @@
 # Gate 3: native coverage. IMPORTANT: never run any other moon command while this runs,
 # otherwise the coverage data gets clobbered (or the linker fails with LNK1104).
 # Usage: scripts/check-coverage.ps1 [-MinPercent 25] [-Keep]
-param([int]$MinPercent = 50, [switch]$Keep)
+param([int]$MinPercent = 55, [switch]$Keep)
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -45,4 +45,5 @@ if ($pct -lt $MinPercent) {
 }
 Write-Output "GATE_PASS coverage: $cov/$all = $pct% (min $MinPercent%)"
 exit 0
+
 

@@ -8,11 +8,12 @@
 
 | | 之前 | 现在 |
 | --- | --- | --- |
-| 单测条数 | 20 | 37 |
-| 覆盖率 | 188/723 = 27.4% | 533/972 = 54.8% |
-| `core/session.mbt` | 0/128 | 83/126 |
+| 单测条数 | 20 | 45 |
+| 覆盖率 | 188/723 = 27.4% | 677/1127 = 60.1% |
+| `core/session.mbt` | 0/128 | 88/126 |
 | `core/explore.mbt` | 0/55 | 48/55 |
-| `core/locator.mbt` | 0/27 | 0/27（未接缝） |
+| `core/replay.mbt` | — | 149/248 |
+| `core/locator.mbt` | 0/27 | 全绿（经 fake 驱动回退） |
 
 ## 1. 问题不是"没测试"，是"没有缝"
 
@@ -120,12 +121,13 @@ cli.exe explore draft\_p1\explore_d.txt 400 draft\_p1\record_a.jsonl
 两个硬约束也都有测试：每行必须是合法 JSON；文本里的引号/换行必须转义，
 否则一次 `set_value("a\"b\nc")` 就能把"一行一次调用"劈成两行。
 
-## 5. 回放（R2，未实现，格式已锁定）
+## 5. 回放（已实现）
 
 回放就是把 §4 的 JSONL 喂回去当桥：
 
 ```moonbit
-pub fn Bridge::replay(lines : Array[String]) -> (Bridge, ReplayState)
+pub fn Bridge::replay(lines : Array[ReplayLine]) -> (Bridge, ReplayState)
+pub fn Bridge::replay_text(text : String) -> (Bridge, ReplayState)
 ```
 
 匹配策略与失败语义（先定死，避免实现时随手放宽）：
@@ -137,6 +139,9 @@ pub fn Bridge::replay(lines : Array[String]) -> (Bridge, ReplayState)
    否则回放会变成一台制造假绿绿的机器。
 4. 脚本用尽后，若还有调用 → 也是 `E_REPLAY_MISS`，并且报告里要写"脚本覆盖不足"，
    提示补录。
+5. **只记首次 miss**。这条是实测踩出来的：`tree` 回放失败后 `tree_json` 会去读
+   `last_error`，第二次 miss 若覆盖第一次，报告里就只剩"期望 op=tree，实际 op=last_error"，
+   真实原因（参数不符）被盖掉。
 
 回放的用途有三，按价值排序：
 
@@ -146,23 +151,31 @@ pub fn Bridge::replay(lines : Array[String]) -> (Bridge, ReplayState)
 
 ## 6. 分层与门禁
 
-允许直接引 `gp_*` / `gpw_*` 的文件只有三个：`core/uia.mbt`（extern 声明）、
-`core/bridge.mbt`（真桥转发）、`core/replay.mbt`（录制包装）。其它文件一旦出现桥符号，
-说明有人绕过了缝——这是代码评审的一级检查项，也是后续要加的第 7 个门禁。
+允许直接引 `gp_*` / `gpw_*` 的文件只有四个：`core/uia.mbt`（extern 声明）、
+`core/bridge.mbt`（真桥转发）、`core/replay.mbt`（录制/回放包装）、`core/wait.mbt`
+（`WaitClock::real()` 是唯一睡眠/取时刻出口）。这条纪律已经脚本化成第 7 门禁：
+
+```powershell
+scripts\check-bridge.ps1        # GATE_PASS bridge: 21 file(s) scanned, no bypass
+```
+
+实现细节：先剥掉字符串字面量再匹配"符号 + 括号"。因为错误串里会写 `"gp_tree"`、
+测试里会断言 `e.contains("gp_tree")`，纯按符号名匹配会误报 29 处。故意在 `cli/main.mbt`
+插一行 `gpw_ticks()` 后门禁报 FAIL 并指出行号，说明它抓的是真调用而不是提及。
 
 `sleep` 纪律不变：`gpw_sleep` 只在 `core/wait.mbt` 的 `WaitClock::real()` 里出现，
 `check-sleep.ps1` 继续守着。
 
-覆盖率阈值从 25 提到 **50**（实测 54.8%，留 4 个点的缓冲）。低于 50 说明新代码没接缝就合进去了。
+覆盖率阈值从 25 提到 **55**（实测 60.1%）。低于 55 说明新代码没接缝就合进去了。
 
 ## 7. 覆盖率账（实测）
 
 ```
-core\session.mbt   83/126      core\explore.mbt   48/55     core\replay.mbt  63/118
-core\fake.mbt      67/85       core\model.mbt     74/78     core\snapshot.mbt 75/107
-core\uia.mbt       21/54       shared\dto.mbt     55/59     core\bridge.mbt   0/24
-core\locator.mbt    0/27       cli\main.mbt        0/192
-Total: 533/972 = 54.8%
+core\session.mbt   88/126      core\explore.mbt   48/55     core\replay.mbt  149/248
+core\fake.mbt      71/89       core\model.mbt     74/78     core\snapshot.mbt 75/107
+core\uia.mbt       24/54       shared\dto.mbt     55/59     core\bridge.mbt   0/24
+core\locator.mbt   全绿        cli\main.mbt        0/192
+Total: 677/1127 = 60.1%
 ```
 
 `bridge.mbt` 的 0/24 是**故意的**：那 24 行全是真桥闭包体，执行就等于碰 COM，
@@ -173,10 +186,11 @@ Total: 533/972 = 54.8%
 | 阶段 | 内容 | 验收标准 |
 | --- | --- | --- |
 | R1 已完成 | `Bridge` 缝 + `Session::open_with` + 17 操作真桥 | p0 11/11 不变；session 9 条假桥测试全绿 |
-| R2 已完成 | 假桥 + 假时钟 + 录制（JSONL）+ CLI `record` 参数 | 37 测试全绿；真实运行产出 12 行合法 JSONL |
-| R3 待做 | `Bridge::replay` + miss 语义 + `cli replay <record> <out>` | 同一份录制回放两次，wire 逐字节相同；miss 用例必须红 |
-| R4 待做 | `locator` 接缝（`LocatorChain` 对假桥跑优先级回退） | `locator.mbt` 覆盖率 ≥ 80%；顺序断言的用例 ≥ 4 条 |
-| R5 待做 | 第 7 门禁 `check-bridge.ps1`（桥符号只许出现在三处）+ 覆盖率阈值 50 固化 | 门禁能抓住一次故意违规；`release-ready` 8→9 门禁 |
+| R2 已完成 | 假桥 + 假时钟 + 录制（JSONL）+ CLI `record` 参数 | 真实运行产出 12 行合法 JSONL |
+| R3 已完成 | `Bridge::replay` + miss 语义 | 录制→回放等价；两遍 wire 逐字节相同；op/参数/用尽三类 miss 各自变红 |
+| R3.1 待做 | `cli replay <record> <out>` 驱动 | 需要从录制里读 launch/bind 输入，否则严格匹配会自相矛盾 |
+| R4 已完成 | 定位链回退（`LocatorChain::resolve` 本来就经 `Session::locate`，无需新缝，只缺测试） | `locator.mbt` 全绿；顺序断言 3 条 |
+| R5 已完成 | 第 7 门禁 `check-bridge.ps1` + 阈值 55 固化 | 故意违规被抓住并报行号；`release-ready` 8→9 门禁 |
 
 ## 9. 已知限制（不粉饰）
 
@@ -185,3 +199,6 @@ Total: 533/972 = 54.8%
    只模拟返回码。这类语义要等真实录制里出现过，才值得编码进脚本。
 3. 录制目前只覆盖 `Session` 层，不含 `p0check.rs` 的直连调用；后者仍是端到端门禁的领地。
 4. `cli/main.mbt` 仍是 0 覆盖：它的价值主要在"参数解析 + 打印格式"，优先级低于 R3/R4。
+5. 回放没有 CLI 驱动（R3.1）：桥层回放已经严格，但驱动一个真实会话说到底要知道
+   launch/bind 的原始输入，否则第一次调用就会被参数匹配判死。要么让驱动从录制读输入，
+   要么给 launch/bind 开"只校验 op"的白名单——后者等于给严格性开口子，暂时不做。

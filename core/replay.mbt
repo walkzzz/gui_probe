@@ -194,3 +194,235 @@ pub fn Bridge::recording(inner : Bridge) -> (Bridge, Recorder) {
   (b, rec)
 }
 
+
+// ---- 回放（R3）----
+//
+// 语义先定死，不许实现时放宽（见 docs/FAKE_BRIDGE.md §5）：
+//   1) 按序匹配，不按 op 建索引；
+//   2) op 或 args 不符 -> 立刻 E_REPLAY_MISS(-99)，把期望/实际写进 last_error；
+//   3) 不允许静默兜底（不许"找不到就给个空树"）；
+//   4) 脚本用尽还有调用 -> 同样是 miss，报告里要写"脚本覆盖不足"。
+
+///|
+pub let e_replay_miss : Int = -99
+
+///|
+/// 一行录制，解析后的形态。args 统一成字符串比较：数字转十进制文本，字符串原样。
+pub struct ReplayLine {
+  op : String
+  args : Array[String]
+  ret : Int
+  out : String
+}
+
+///|
+/// 回放状态：当前读到第几行、第一次 miss 的原因。
+pub struct ReplayState {
+  lines : Array[ReplayLine]
+  mut idx : Int
+  mut miss : String
+}
+
+///|
+pub fn ReplayState::miss(self : ReplayState) -> String {
+  self.miss
+}
+
+///|
+/// 只记第一次 miss：后续调用（例如 tree 失败后去读 last_error）不许把真实原因盖掉。
+fn ReplayState::set_miss(self : ReplayState, msg : String) -> Unit {
+  if self.miss.is_empty() {
+    self.miss = msg
+  }
+}
+
+///|
+pub fn ReplayState::consumed(self : ReplayState) -> Int {
+  self.idx
+}
+
+///|
+pub fn ReplayState::total(self : ReplayState) -> Int {
+  self.lines.length()
+}
+
+///|
+fn j_arg_text(j : @json.Json) -> String {
+  match j {
+    @json.Json::String(s) => s
+    @json.Json::Number(d, ..) => d.to_int().to_string()
+    @json.Json::True => "true"
+    @json.Json::False => "false"
+    _ => ""
+  }
+}
+
+///|
+fn parse_replay_line(line : String) -> ReplayLine? {
+  let v = @json.parse(line) catch {
+    _ => { return None }
+  }
+  let op = match v {
+    @json.Json::Object(m) =>
+      match m.get("op") {
+        Some(@json.Json::String(s)) => s
+        _ => ""
+      }
+    _ => ""
+  }
+  if op.is_empty() {
+    return None
+  }
+  let args = match v {
+    @json.Json::Object(m) =>
+      match m.get("args") {
+        Some(@json.Json::Array(a)) => a.map(fn(x) { j_arg_text(x) })
+        _ => []
+      }
+    _ => []
+  }
+  let ret = match v {
+    @json.Json::Object(m) =>
+      match m.get("ret") {
+        Some(@json.Json::Number(d, ..)) => d.to_int()
+        _ => 0
+      }
+    _ => 0
+  }
+  let out = match v {
+    @json.Json::Object(m) =>
+      match m.get("out") {
+        Some(@json.Json::String(s)) => s
+        _ => ""
+      }
+    _ => ""
+  }
+  Some({ op, args, ret, out })
+}
+
+///|
+/// JSONL 文本 -> 行数组。空行跳过（末尾换行不算一行）。
+pub fn parse_replay(text : String) -> Array[ReplayLine] {
+  let out : Array[ReplayLine] = []
+  for raw in text.split("\n") {
+    if !raw.trim().is_empty() {
+      match parse_replay_line(raw.to_owned()) {
+        Some(l) => out.push(l)
+        None => ()
+      }
+    }
+  }
+  out
+}
+
+///|
+/// 把一次录制的 JSONL 变成桥。所有应答都来自录制，逻辑层的代码路径与真实运行完全一致。
+pub fn Bridge::replay(lines : Array[ReplayLine]) -> (Bridge, ReplayState) {
+  let st : ReplayState = { lines, idx: 0, miss: "" }
+  let take = fn(op : String, want : Array[String]) -> ReplayLine? {
+    if st.idx >= st.lines.length() {
+      st.set_miss(
+        "replay miss: 脚本已用尽（" +
+        st.idx.to_string() +
+        "/" +
+        st.lines.length().to_string() +
+        "），调用 op=" +
+        op,
+      )
+      return None
+    }
+    let line = st.lines[st.idx]
+    if line.op != op {
+      st.set_miss("replay miss: 期望 op=" + line.op + "，实际 op=" + op)
+      return None
+    }
+    if line.args.length() != want.length() {
+      st.set_miss(
+        "replay miss: op=" + op + " 参数个数不符（录制 " +
+        line.args.length().to_string() +
+        "，实际 " +
+        want.length().to_string() +
+        "）",
+      )
+      return None
+    }
+    let mut i = 0
+    for w in want {
+      if line.args[i] != w {
+        st.set_miss(
+          "replay miss: op=" + op + " 第 " +
+          (i + 1).to_string() +
+          " 个参数不符（录制 " +
+          line.args[i] +
+          "，实际 " +
+          w +
+          "）",
+        )
+        return None
+      }
+      i = i + 1
+    }
+    st.idx = st.idx + 1
+    Some(line)
+  }
+  let answer_i = fn(op : String, want : Array[String]) -> Int32 {
+    match take(op, want) {
+      Some(l) => Int32(l.ret)
+      None => Int32(e_replay_miss)
+    }
+  }
+  let answer_b = fn(op : String, want : Array[String]) -> Bytes {
+    match take(op, want) {
+      Some(l) => bytes_of(l.out)
+      None => Bytes::make(0, b'\x00')
+    }
+  }
+  let b : Bridge = {
+    init: fn(apartment) { answer_i("init", [apartment.to_int().to_string()]) },
+    generation: fn() { answer_i("generation", []) },
+    launch: fn(exe, args, wd) { answer_i("launch", [exe, args, wd]) },
+    bind: fn(pid, timeout) {
+      answer_i("bind", [pid.to_string(), timeout.to_string()])
+    },
+    tree: fn(root, depth, hide) {
+      answer_b("tree", [
+        root.to_string(),
+        depth.to_string(),
+        hide.to_string(),
+      ])
+    },
+    find: fn(root, locator_json) {
+      answer_i("find", [root.to_string(), locator_json])
+    },
+    prop: fn(ref_raw, code) {
+      answer_b("prop", [ref_raw.to_string(), code.to_string()])
+    },
+    last_error: fn() { answer_b("last_error", []) },
+    invoke: fn(ref_raw) { answer_i("invoke", [ref_raw.to_string()]) },
+    toggle: fn(ref_raw) { answer_i("toggle", [ref_raw.to_string()]) },
+    select_item: fn(ref_raw) {
+      answer_i("select_item", [ref_raw.to_string()])
+    },
+    close: fn(ref_raw) { answer_i("close", [ref_raw.to_string()]) },
+    set_value: fn(ref_raw, text) {
+      answer_i("set_value", [ref_raw.to_string(), text])
+    },
+    screenshot: fn(ref_raw, path) {
+      answer_i("screenshot", [ref_raw.to_string(), path])
+    },
+    release: fn(ref_raw) {
+      ignore(take("release", [ref_raw.to_string()]))
+    },
+    live_handles: fn() { answer_i("live_handles", []) },
+    list_windows: fn() { answer_b("list_windows", []) },
+  }
+  (b, st)
+}
+
+///|
+/// 便捷入口：直接吃 JSONL 文本。
+pub fn Bridge::replay_text(text : String) -> (Bridge, ReplayState) {
+  Bridge::replay(parse_replay(text))
+}
+
+

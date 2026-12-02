@@ -5,18 +5,19 @@
 #   2) version     (moon.mod == shared/version.mbt == CHANGELOG entry)
 #   3) sleep lint   (only wait.mbt may sleep)
 #   4) md links     (docs links resolve)
+#   4b) bridge      (gp_*/gpw_* only in uia/bridge/replay/wait)
 #   5) tests        (native unit tests, 0 failed)
 #   6) coverage     (MUST run alone: no other moon command in parallel)
 #   7) optional end-to-end (p0-accept + compare-models)
 #
 # Usage:
-#   scripts/release-ready.ps1                 # gates 1-6
+#   scripts/release-ready.ps1                 # gates 1-7 (incl. bridge)
 #   scripts/release-ready.ps1 -WithE2E        # + p0-accept + compare-models
 #   scripts/release-ready.ps1 -SkipCoverage   # fast path while iterating
 param(
   [switch]$WithE2E,
   [switch]$SkipCoverage,
-  [int]$MinCoverage = 50
+  [int]$MinCoverage = 55
 )
 
 $ErrorActionPreference = "Continue"
@@ -38,6 +39,7 @@ Invoke-Gate "deny-warn" "scripts/check-deny-warn.ps1" @()
 Invoke-Gate "version" "scripts/sync-version.ps1" @("-Check")
 Invoke-Gate "sleep" "scripts/check-sleep.ps1" @()
 Invoke-Gate "md-links" "scripts/check-md-links.ps1" @()
+Invoke-Gate "bridge" "scripts/check-bridge.ps1" @()
 Invoke-Gate "tests" "scripts/check-tests.ps1" @()
 
 if ($SkipCoverage) {
@@ -92,4 +94,6 @@ if ($fail -gt 0) {
 }
 Write-Output "RELEASE_READY: YES"
 exit 0
+
+
 
