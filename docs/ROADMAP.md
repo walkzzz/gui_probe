@@ -19,6 +19,7 @@
 | P8 | 加固 | 危险控件状态感知、`wait.mbt` 收敛裸 sleep、lint 规则、GPU/DPI 缩放、长时稳定性 | 8 小时连续跑不掉句柄、内存增长 < 5% | 部分完成：裸 sleep/lint 门禁已有；soak 能量后端 RSS/句柄（40 循环 0.2%、句柄 -2），门禁 `-WithSoak`；**8 小时档未实跑**，危险控件与 GPU/DPI 未覆盖；见 `docs/SOAK.md` |
 | P9 | 多形态一致 | 桌面端 / CLI / MCP 三形态跑同一用例集，归一化后结果一致 | `scripts/compare-forms.ps1` 三项全绿 | 完成：三形态 `+2/-3/~2` 一致；见 `docs/FORMS.md` |
 | P10 | 发布 | 版本化、安装包、文档站、示例用例库 | 新机器按 README 三条命令跑通 doctor | 未开始 |
+| P11 | 多应用 | 启动白名单扩到第二个应用（画图）；定位/点击从"只认 automation_id"扩到 name/control_type；MCP 用 `app` 参数复用 | 画图能跑完"启动→采集→定位→点击→diff"，CLI 与 MCP 都通过 | 完成：画图 42 节点、`image` 唯一、`OptionsButton` 点击稳定 `+2/-0/~0`；门禁 `-WithPaint`；见 `docs/APPS.md` |
 
 ## P0 已固化的实测事实（后续阶段的前提，不要推翻）
 

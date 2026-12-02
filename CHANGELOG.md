@@ -9,6 +9,38 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.20] - 2026-12-02
+
+P11 起步：把基准从"只有记事本"扩到第二个应用——本地画图（mspaint）。
+
+### 新增
+
+- `desk-launch` 支持应用白名单：`notepad`（缺省）/ `paint`；未知名字直接报错，不接受任意 exe 路径。
+- `desk-click` 从"只认 automation_id"扩成 **automation_id > name > control_type**。
+- MCP `gp_launch` 增加 `app` 参数（同白名单），`gp_click` 增加 `name` / `control_type`，协议不变。
+- 画图启动校验：记事本看 `Document`，画图看 `MSPaintApp`（画图没有 Document）。
+- `scripts/paint-accept.ps1` + `mcp/paint-smoke.mjs`（`-WithPaint`）：
+  CLI 与 MCP 各走一遍"启动→采集→定位→点击→diff"，收尾杀进程。
+- `docs/APPS.md`：支持矩阵、画图实测事实、动作能力变化、局限、再接入一个应用的步骤。
+
+### 踩到的两个坑
+
+- Win11 画图是 Store 应用，**System32 下没有 mspaint.exe**；真实路径是
+  `%LOCALAPPDATA%\Microsoft\WindowsApps\mspaint.exe`（0 字节执行别名），
+  用别名路径才能 CreateProcessW 起来。
+- MCP 的 launch 原来写死"必须采到 Document"，对画图必然失败；改成按应用校验标志节点。
+
+### 真机结果
+
+画图：42 节点、根类 `MSPaintApp`、`image`（画布）唯一命中；
+点 `OptionsButton` 弹出浮层：`42 -> 44`、`+2/-0/~0`，连跑 3 次一致；MCP 同场景通过。
+
+### 边界
+
+- 不画图：没有坐标点击/拖拽；画图目前只有验收脚本，没有 `case` 用例；
+- `+2` 是版本相关的布局数，脚本只卡"多了、没少、没改值"；
+- 只验了 Win11 自带画图，没有第三方应用、多窗口、多标签。
+
 ## [0.1.19] - 2026-12-02
 
 P8 起步：把"跑得久"变成可量的数。常驻后端压循环，采 RSS 与句柄，超预算就红。

@@ -29,12 +29,12 @@ gui-probe/
 ├── core/                 UIA 门面：extern 声明 + uia_stub.c + Session / Snapshot / LocatorChain
 │                         + bridge.mbt（可注入缝）/ fake.mbt（假桥+假时钟）/ replay.mbt（录制）
 ├── cli/                  moon 原生可执行包（doctor、tree、explore、version）
-├── mcp/                  （占位）MCP 服务器，P7
-├── backend/ frontend/    （占位）桌面端外壳与面板，P6
+├── mcp/                  MCP 服务器（stdio + HTTP），P7
+├── desktop/              桌面面板（Node 瘦后端 + 静态页），P6
 ├── native/uia_bridge/    Rust UIA 桥（C ABI 导出 + p0check 验收程序）
 ├── scripts/              构建与验收脚本 + 门禁 + 成果入库
 ├── tests/                samples（标注基线）、golden（验收产物）、fixtures、lint
-├── docs/                 ROADMAP、SPRINT、DATASTORE、FAKE_BRIDGE（桥接缝设计）、DIFF（快照差异）、CASE（用例格式）、GEN（用例生成器）、COVER（标注基线覆盖率）、DESKTOP（桌面面板）、MCP（stdio 服务）、FORMS（三形态一致）
+├── docs/                 ROADMAP、SPRINT、DATASTORE、FAKE_BRIDGE（桥接缝设计）、DIFF（快照差异）、CASE（用例格式）、GEN（用例生成器）、COVER（标注基线覆盖率）、DESKTOP（桌面面板）、MCP（两种传输）、FORMS（三形态一致）、SOAK（长时稳定性）、APPS（多应用支持）
 └── draft/                临时产物（不入库）
 ```
 
@@ -143,6 +143,7 @@ scripts\release-ready.ps1 -WithDesktop # 再加 desktop-accept：面板 UI 真�
 scripts\release-ready.ps1 -WithMcp     # 再加 mcp-accept：stdio 一轮（采集→定位→动作→diff）
 scripts\release-ready.ps1 -WithMcpHttp # 再加 mcp-http-accept：HTTP 一轮 + 鉴权/Origin/session 反向
 scripts\release-ready.ps1 -WithSoak    # 再加 soak：后端 12 循环的 RSS/句柄采样
+scripts\release-ready.ps1 -WithPaint   # 再加 paint-accept：画图采集/定位/点击/diff + MCP 一轮
 scripts\release-ready.ps1 -WithForms   # 再加 compare-forms：CLI/桌面/MCP 三形态一致
 scripts\release-ready.ps1 -SkipCoverage
 scripts\release-ready.ps1 -SkipSite             # 跳过页面测试（没有 node 的机器）

@@ -44,7 +44,8 @@ function must(r) {
 }
 
 // Windows 记事本是多进程/多标签形态：launch 返回的 pid 有时是个没有 Document 的空壳，
-// 真正承载文本的窗口在另一个进程里。所以 launch 必须"采到 Document 才算成功"。
+// 真正承载文本的窗口在另一个进程里。所以 launch 必须"采到该应用的标志节点才算成功"。
+// 标志：记事本 -> Document；画图 -> MSPaintApp（它没有 Document）。
 function sleepSync(ms) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
@@ -62,8 +63,14 @@ export function textResult(obj, isError) {
 export const TOOLS = [
   {
     name: "gp_launch",
-    description: "启动基准 SUT（记事本）并返回 pid。只启动本仓编译产物对应的系统记事本，不接受任意路径。",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    description: "启动基准 SUT（记事本 / 画图）并返回 pid。只启动白名单里的系统应用，不接受任意路径。",
+    inputSchema: {
+      type: "object",
+      properties: {
+        app: { type: "string", enum: ["notepad", "paint"], description: "默认 notepad" },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: "gp_capture",
@@ -90,14 +97,15 @@ export const TOOLS = [
   },
   {
     name: "gp_click",
-    description: "点击一个 automation_id 唯一的控件（不做坐标点击）。",
+    description: "点击一个控件：automation_id 优先，其次 name，再次 control_type（不做坐标点击）。",
     inputSchema: {
       type: "object",
       properties: {
         pid: { type: "number" },
         automation_id: { type: "string" },
+        name: { type: "string" },
+        control_type: { type: "string" },
       },
-      required: ["automation_id"],
       additionalProperties: false,
     },
   },
@@ -135,40 +143,43 @@ export function createSession() {
     return { out, raw, model, text: readFileSync(model, "utf8") };
   }
 
-  function launchOnce() {
-    const out = must(runCli(["desk-launch"]));
+  function launchOnce(app) {
+    const out = must(runCli(["desk-launch", app || "notepad"]));
     const m = /pid=(\d+)/.exec(out);
     if (!m) throw new Error(`launch 未返回 pid：${out}`);
     return Number(m[1]);
   }
 
-  function captureHasDocument(pid) {
+  function captureMarker(pid, app) {
+    const marker = app === "paint" ? "|MSPaintApp|" : "|Document|";
     try {
       const c = snap(pid, "probe");
-      return c.text.includes("|Document|") ? c : null;
+      return c.text.includes(marker) ? c : null;
     } catch {
       return null;
     }
   }
 
-  function launchVerified() {
+  function launchVerified(app) {
     let lastPid = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const pid = launchOnce();
+      const pid = launchOnce(app);
       lastPid = pid;
       for (let i = 0; i < 5; i++) {
         sleepSync(300);
-        const c = captureHasDocument(pid);
+        const c = captureMarker(pid, app);
         if (c) return { pid, cap: c };
       }
-      log(`launch attempt ${attempt + 1} pid=${pid} 采不到 Document，重来`);
+      log(`launch attempt ${attempt + 1} pid=${pid} 采不到 ${app} 的标志节点，重来`);
     }
-    throw new Error(`连续 3 次 launch 都没拿到带 Document 的窗口（最后 pid=${lastPid}）`);
+    throw new Error(`连续 3 次 launch 都没拿到有效的窗口（最后 pid=${lastPid}）`);
   }
 
   function call(name, args) {
     if (name === "gp_launch") {
-      const { pid, cap } = launchVerified();
+      const app = typeof args.app === "string" && args.app ? args.app : "notepad";
+      if (app !== "notepad" && app !== "paint") throw new Error(`不支持的应用：${app}`);
+      const { pid, cap } = launchVerified(app);
       state.pid = pid;
       const nodes = (/nodes=(\d+)/.exec(cap.out) || [])[1] || "0";
       return textResult({ pid, nodes: Number(nodes) });
@@ -195,8 +206,11 @@ export function createSession() {
       return textResult(out, out.startsWith("ERR"));
     }
     if (name === "gp_click") {
-      if (!args.automation_id) throw new Error("缺 automation_id");
-      const out = must(runCli(["desk-click", String(pid), String(args.automation_id)]));
+      const auto = typeof args.automation_id === "string" ? args.automation_id : "";
+      const nm = typeof args.name === "string" ? args.name : "";
+      const ct = typeof args.control_type === "string" ? args.control_type : "";
+      if (!auto && !nm && !ct) throw new Error("automation_id / name / control_type 至少给一个");
+      const out = must(runCli(["desk-click", String(pid), auto, nm, ct]));
       return textResult(out, out.startsWith("ERR"));
     }
     if (name === "uia_act_and_diff") {

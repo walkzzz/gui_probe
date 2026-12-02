@@ -123,6 +123,33 @@ fn notepad_exe() -> String {
 }
 
 ///|
+/// 基准 SUT 白名单：只认这两个，别让 desk-launch 变成任意启动器。
+fn app_known(app : String) -> Bool {
+  app == "notepad" || app == "paint"
+}
+
+///|
+///|
+/// Win11 的画图是 Store 应用，System32 下没有 mspaint.exe，只有 WindowsApps 里的执行别名。
+/// 用别名路径能直接 CreateProcessW 起来（实测可行）；没有别名时给出可读错误。
+fn paint_exe() -> String {
+  let base = match @env.get_env_var("LOCALAPPDATA") {
+    Some(p) => p
+    None => "C:\\Users\\Public"
+  }
+  base + "\\Microsoft\\WindowsApps\\mspaint.exe"
+}
+
+///|
+fn app_exe(app : String) -> String {
+  if app == "paint" {
+    paint_exe()
+  } else {
+    notepad_exe()
+  }
+}
+
+///|
 fn cmd_tree() -> Unit {
   let cfg = @shared.SessionConfig::default()
   let session = match @core.Session::open(cfg) {
@@ -517,7 +544,11 @@ fn cmd_cover(baseline_path : String, out_path : String, snap_path : String) -> U
 ///|
 /// 桌面端后端用的单步命令：一次调用只做一件事，进程退出后窗口仍活着。
 /// 面板（Node 瘦后端）靠 pid 反复 bind，不长期持有 UIA 会话。
-fn cmd_desk_launch() -> Unit {
+fn cmd_desk_launch(app : String) -> Unit {
+  if !app_known(app) {
+    println("ERR launch: 未知应用 \{app}（只允许 notepad / paint）")
+    return
+  }
   let cfg = @shared.SessionConfig::default()
   let session = match @core.Session::open(cfg) {
     Ok(s) => s
@@ -526,7 +557,7 @@ fn cmd_desk_launch() -> Unit {
       return
     }
   }
-  let pid = match session.launch(notepad_exe(), "[]", "") {
+  let pid = match session.launch(app_exe(app), "[]", "") {
     Ok(p) => p
     Err(e) => {
       println("ERR launch: \{e}")
@@ -684,7 +715,7 @@ fn cmd_desk_locate(pid : Int, auto : String, name : String, ct : String) -> Unit
 
 ///|
 /// 点一个 automation_id 唯一的控件。MCP 的 click 动作走这里，不认位置。
-fn cmd_desk_click(pid : Int, auto : String) -> Unit {
+fn cmd_desk_click(pid : Int, auto : String, name : String, ct : String) -> Unit {
   let cfg = @shared.SessionConfig::default()
   let session = match @core.Session::open(cfg) {
     Ok(s) => s
@@ -700,10 +731,31 @@ fn cmd_desk_click(pid : Int, auto : String) -> Unit {
       return
     }
   }
-  match session.locate(@shared.LocatorKind::AutomationId, auto) {
+  let kind = if !auto.is_empty() {
+    @shared.LocatorKind::AutomationId
+  } else if !name.is_empty() {
+    @shared.LocatorKind::Name
+  } else {
+    @shared.LocatorKind::ControlType
+  }
+  let value = if !auto.is_empty() {
+    auto
+  } else if !name.is_empty() {
+    name
+  } else {
+    ct
+  }
+  let how = if !auto.is_empty() {
+    "auto"
+  } else if !name.is_empty() {
+    "name"
+  } else {
+    "ct"
+  }
+  match session.locate(kind, value) {
     Ok(r) =>
       match session.invoke(r) {
-        Ok(_) => println("OK click")
+        Ok(_) => println("OK click how=\{how} value=\{value}")
         Err(e) => println("ERR click: \{e}")
       }
     Err(e) => println("ERR locate: \{e}")
@@ -765,7 +817,10 @@ fn main {
       }
       cmd_gen(argv[2], snap_path)
     }
-    "desk-launch" => cmd_desk_launch()
+    "desk-launch" => {
+      let app = if argv.length() > 2 { argv[2] } else { "notepad" }
+      cmd_desk_launch(app)
+    }
     "desk-snap" => {
       if argv.length() < 5 {
         println("用法: cli desk-snap <pid> <raw.json> <model.txt>")
@@ -799,10 +854,13 @@ fn main {
     }
     "desk-click" => {
       if argv.length() < 4 {
-        println("用法: cli desk-click <pid> <automation_id>")
+        println("用法: cli desk-click <pid> <auto|name|ct> [name] [ct]")
         return
       }
-      cmd_desk_click(digits_to_int(argv[2], 0), argv[3])
+      let auto = argv[3]
+      let name = if argv.length() > 4 { argv[4] } else { "" }
+      let ct = if argv.length() > 5 { argv[5] } else { "" }
+      cmd_desk_click(digits_to_int(argv[2], 0), auto, name, ct)
     }
     "cover" => {
       if argv.length() < 3 {
