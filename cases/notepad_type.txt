@@ -1,0 +1,12 @@
+# P0 冒烟：记事本里输入一段文本，再用断言把结果钉住。
+# 用法：cli case cases/notepad_type.txt draft/case-report.txt
+# 注意：Win11 记事本的文档节点没有 AutomationId，用 ct=Document 定位（唯一）；
+# 文档不支持 InvokePattern，所以只 set 不 click；正文只能读 ValuePattern 验。
+case 记事本输入与稳定
+
+set ct=Document text "gui-probe case ok"
+expect value ct=Document "gui-probe case ok"
+expect attr ct=Document cls RichEditD2DPT
+
+wait 800
+expect same

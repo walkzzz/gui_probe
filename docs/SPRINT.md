@@ -107,8 +107,8 @@ Total: 745/1220 = 61.1%
 | 任务 | 状态 | 实证 |
 | --- | --- | --- |
 | 快照 diff（身份键） | 完成 | `core/diff.mbt`：以 `control_type + auto/name + 兄弟序号` 的路径做身份键，同级插入不牵连；6 条单测，单测总数 51→57 |
-| 用例格式定稿 | 未开始 | 需要先决定主格式（MoonBit 结构 vs 文本/YAML 镜像），再谈断言集 |
-| assert 集 / `act_and_diff` / `case run` | 未开始 | 依赖用例格式与 diff 的归一化规则 |
+| 用例格式定稿 | 完成 | 主格式定为**文本 DSL**（一行一动作，`key=value` + 双引号字符串），解析器 `core/case.mbt`；11 条解析/断言单测，错误带行号 |
+| assert 集 / `act_and_diff` / `case run` | 完成（首版） | 断言 5 类：exists / absent / attr / text / value（ValuePattern）+ same（步内 diff 为空）；`core/case_run.mbt` 同一进程内完成"采快照→动作→等稳→再采→diff"；CLI `case` 真跑 `cases/notepad_type.txt` 2/2 PASS |
 
 Sprint 2 风险：
 

@@ -40,6 +40,9 @@ pub struct Ctx {
     pub err: String,
     /// launch 之前的进程快照，用于"新出现进程"判定
     pub pre_pids: HashSet<u32>,
+    /// launch 之前的可见窗口快照。Win11 记事本会把新文档并入旧进程（新 HWND、旧 PID），
+    /// 只按 pid 判定会漏掉这类"同一进程新窗口"，因此窗口也给一份快照。
+    pub pre_hwnds: HashSet<isize>,
 }
 
 impl Ctx {
@@ -201,6 +204,7 @@ fn run(sta: bool, rx: Receiver<Job>) {
         cur_gen: 1,
         err: String::new(),
         pre_pids: HashSet::new(),
+        pre_hwnds: HashSet::new(),
     };
 
     for job in rx {

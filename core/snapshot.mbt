@@ -146,7 +146,11 @@ pub fn Snapshot::raw(self : Snapshot) -> String {
 /// 解析 gp_tree 的返回值。格式不符就直接 Err，不做宽容猜测。
 pub fn parse_snapshot(text : String) -> Result[Snapshot, String] {
   let v = @json.parse(text) catch {
-    _ => { return Err("tree JSON 解析失败") }
+    _ => {
+      // 报错要能定位：把返回体的开头带出来，否则"解析失败"只能靠猜
+      let head = if text.length() > 120 { text[:120].to_owned() } else { text }
+      return Err("tree JSON 解析失败: " + head)
+    }
   }
   parse_snapshot_json(v)
 }

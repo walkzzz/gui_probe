@@ -34,7 +34,7 @@ gui-probe/
 ├── native/uia_bridge/    Rust UIA 桥（C ABI 导出 + p0check 验收程序）
 ├── scripts/              构建与验收脚本 + 门禁 + 成果入库
 ├── tests/                samples（标注基线）、golden（验收产物）、fixtures、lint
-├── docs/                 ROADMAP、SPRINT、DATASTORE、FAKE_BRIDGE（桥接缝设计）、DIFF（快照差异）
+├── docs/                 ROADMAP、SPRINT、DATASTORE、FAKE_BRIDGE（桥接缝设计）、DIFF（快照差异）、CASE（用例格式）
 └── draft/                临时产物（不入库）
 ```
 

@@ -119,11 +119,13 @@ pub extern "C" fn gp_launch(
     };
 
     let pre = bind::snapshot_pids();
+    let pre_w = bind::snapshot_hwnds();
     match bind::launch(&exe_s, &args, wd.as_deref()) {
         Ok(pid) => {
             let pid_i = pid as i64;
             let _ = call(move |ctx: &mut Ctx| {
                 ctx.pre_pids = pre;
+                ctx.pre_hwnds = pre_w;
                 Out::Int(pid_i)
             });
             pid as i32
@@ -145,7 +147,8 @@ pub extern "C" fn gp_bind_window(launcher_pid: i32, timeout_ms: i32) -> i32 {
     let pid = launcher_pid as u32;
     let out = call(move |ctx: &mut Ctx| {
         let pre = ctx.pre_pids.clone();
-        match bind::bind_window(&pre, pid, t) {
+        let pre_w = ctx.pre_hwnds.clone();
+        match bind::bind_window(&pre, &pre_w, pid, t) {
             Ok(w) => match bind::element_for_window(ctx, w.pid, &w.title) {
                 Some(el) => {
                     let hwnd = w.hwnd;

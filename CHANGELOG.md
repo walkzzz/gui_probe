@@ -9,6 +9,34 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.12] - 2026-12-02
+
+Sprint 2 第二块：用例内核落地，`case` 能真跑记事本并给出逐步证据。
+
+### 新增
+
+- `core/case.mbt`：用例文本 DSL 解析器。语法为一行一动作/断言，目标字段 `auto/name/cls/ct`
+  以 AND 语义匹配且要求唯一命中；语法错误带行号拒绝。断言 5 类：
+  `exists / absent / attr / text / value`，另有 `expect same` 表示"步内 diff 为空"。12 条解析/断言单测。
+- `core/case_run.mbt`：用例执行器。每步"采快照 → 动作 → 等稳 → 再采快照 → diff → 断言"，
+  动作或断言失败立即停止并保留已执行步骤；报告含节点数、diff 三类计数、等稳耗时与轮询次数。
+- CLI `case <case.txt> [report.txt]`：launch → bind → 执行 → 关窗，PASS/FAIL 直出。
+- `cases/notepad_type.txt`：P0 冒烟用例，真机 2/2 PASS（`set` + `expect value` + `attr` + `same`）。
+- `docs/CASE.md`：语法、断言语义、执行模型、报告格式与已知限制。
+
+### 修正
+
+- `gp_bind_window` 的"新窗口"判定从"新 pid"扩为"新 pid **或** 新 hwnd"：Win11 记事本会把新文档并入
+  已有进程（新窗口、旧 pid），旧判定会 `E_BIND_TIMEOUT`。现在开着旧记事本也能绑到新开的窗口，不劫持旧窗口。
+- `parse_snapshot` 的失败信息带出 120 字符原文，避免"JSON 解析失败"只能靠猜。
+- 修掉 `case_run` 里"拿模型序列字符串当 JSON 再解析"的接线错误：等稳用序列，断言另采一次树。
+
+### 验收
+
+默认 9 门禁全绿（`RELEASE_READY: YES`），单测 57→72 条全过，覆盖率 1080/1728 = 62.5%（阈值 55）；
+真机 `cli case cases/notepad_type.txt` 2/2 PASS；成果库 runs=27 / gates=198 / artifacts=83。
+`case_run` 另有 3 条假桥单测（全过、断言失败即停、动作失败原因透传），不依赖真记事本。
+
 ## [0.1.11] - 2026-12-02
 
 Sprint 2 的地基：先让"两次快照到底差了什么"有个不会撒谎的答案。

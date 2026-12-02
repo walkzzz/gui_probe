@@ -10,6 +10,7 @@ fn usage() -> Unit {
   println("  doctor   自检：COM → 启动记事本 → 绑定窗口 → 采集 → 定位 → 写值读回 → 关闭")
   println("  tree     采集当前记事本窗口的树并打印前若干行")
   println("  explore  收敛后采集并输出可比对模型（参数：输出文件路径）")
+  println("  case     跑用例文件（参数：用例路径 [报告路径]）")
   println("  version  打印版本（来自 moon.mod，单一真源）")
   println("  help     本帮助")
 }
@@ -320,6 +321,66 @@ fn digits_to_int(s : String, deflt : Int) -> Int {
   }
 }
 
+
+///|
+/// case：解析用例文本 → 起记事本 → 逐步动作/等稳/快照/diff → 断言 → 报告。
+/// 用例失败不写兜底：报告里 FAIL 原因原样打印，退出前把窗口关掉。
+fn cmd_case(case_path : String, report_path : String) -> Unit {
+  let text = @core.read_text_file(case_path)
+  if text.is_empty() {
+    println("case 读不到或为空: \{case_path}")
+    return
+  }
+  let c = match @core.parse_case(text) {
+    Ok(c) => c
+    Err(e) => {
+      println("case 解析失败: \{e}")
+      return
+    }
+  }
+  println("case \"\{c.name()}\" steps=\{c.step_count()}")
+  let cfg = @shared.SessionConfig::default()
+  let session = match @core.Session::open(cfg) {
+    Ok(s) => s
+    Err(e) => {
+      println("open 失败: \{e}")
+      return
+    }
+  }
+  let pid = match session.launch(notepad_exe(), "[]", "") {
+    Ok(p) => p
+    Err(e) => {
+      println("launch 失败: \{e}")
+      return
+    }
+  }
+  match session.bind(pid, cfg.bind_timeout_ms) {
+    Ok(_) => ()
+    Err(e) => {
+      println("bind 失败: \{e}")
+      return
+    }
+  }
+  match @core.run_case(session, c, @core.WaitOpts::default()) {
+    Ok(r) => {
+      let body = r.text()
+      println(body)
+      if !report_path.is_empty() {
+        let ok = @core.write_text_file(report_path, body)
+        println("报告写入 \{report_path}：\{if ok { "OK" } else { "FAIL" }}")
+      }
+      if r.ok() {
+        println("case 结果: PASS")
+      } else {
+        println("case 结果: FAIL（\{r.failed.to_string()} 步失败）")
+      }
+    }
+    Err(e) => println("case 执行失败: \{e}")
+  }
+  ignore(session.close_element(session.root_ref()))
+  session.release(session.root_ref())
+}
+
 ///|
 fn main {
   let argv = @env.args()
@@ -361,6 +422,18 @@ fn main {
         "draft/replay.txt"
       }
       cmd_replay(argv[2], out)
+    }
+    "case" => {
+      if argv.length() < 3 {
+        println("用法: cli case <case.txt> [report.txt]")
+        return
+      }
+      let report = if argv.length() > 3 {
+        argv[3]
+      } else {
+        ""
+      }
+      cmd_case(argv[2], report)
     }
     "help" => usage()
     _ => {

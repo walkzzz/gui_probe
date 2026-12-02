@@ -77,6 +77,12 @@ pub fn snapshot_pids() -> HashSet<u32> {
     set
 }
 
+/// launch 前的可见窗口快照（hwnd）。用于识别"旧进程里新开的窗口"：
+/// Win11 记事本把新文档并进已有进程，pid 不会变，但 hwnd 是新的。
+pub fn snapshot_hwnds() -> HashSet<isize> {
+    list_visible().iter().map(|w| w.hwnd).collect()
+}
+
 pub fn launch(exe: &str, args: &[String], workdir: Option<&str>) -> Result<u32, String> {
     let full = win32::resolve_exe(exe);
     let mut cmd = format!("\"{full}\"");
@@ -128,6 +134,7 @@ pub fn launch(exe: &str, args: &[String], workdir: Option<&str>) -> Result<u32, 
 /// 这里的 sleep 是有界轮询的节拍，不是"盲等"——条件与超时都在。
 pub fn bind_window(
     pre_pids: &HashSet<u32>,
+    pre_hwnds: &HashSet<isize>,
     launcher_pid: u32,
     timeout_ms: u64,
 ) -> Result<WinInfo, String> {
@@ -140,9 +147,10 @@ pub fn bind_window(
         let wins = list_visible();
         seen = wins.clone();
 
+        // 两种都算"launch 带来的新窗口"：新进程的窗口，或已有进程里新开的窗口（单实例 SUT）。
         let mut cands: Vec<WinInfo> = wins
             .into_iter()
-            .filter(|w| new_pids.contains(&w.pid))
+            .filter(|w| new_pids.contains(&w.pid) || !pre_hwnds.contains(&w.hwnd))
             .collect();
 
         if !cands.is_empty() {
