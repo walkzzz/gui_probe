@@ -27,25 +27,36 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
-      - name: preflight (Pages enabled?)
+      # Pages 有两种来源：Deploy from a branch（老模式）与 GitHub Actions（本工作流要的模式）。
+      # 仓库当前是 branch 模式，所以 site 一直 404；这里提前把"来源不对"说清楚，
+      # 而不是等部署那一步抛一句看不懂的 "not configured for Actions"。
+      - name: preflight (Pages source must be GitHub Actions)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          code=$(curl -s -o /dev/null -w "%{http_code}" \
+          curl -s \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages")
-          echo "GET /pages -> $code"
-          if [ "$code" != "200" ]; then
-            echo "::error::Pages 未启用。打开 Settings → Pages → Build and deployment → Source 选 GitHub Actions，然后重跑本工作流。"
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/pages" -o pages.json || true
+          head -c 400 pages.json; echo
+          build_type=$(python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("pages.json"))
+              print(d.get("build_type", ""))
+          except Exception:
+              print("")
+          PY
+          )
+          echo "Pages build_type = '$build_type'"
+          if [ "$build_type" != "workflow" ]; then
+            echo "::error::Pages 的来源不是 GitHub Actions（当前 '$build_type'）。到 Settings → Pages → Build and deployment → Source 选 GitHub Actions，再重跑。"
             exit 1
           fi
 
       - name: build dashboard
         run: python3 scripts/build_site.py --out site
       - uses: actions/configure-pages@v5
-        with:
-          enablement: true
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
