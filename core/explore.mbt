@@ -13,6 +13,9 @@ pub struct ExploreResult {
   settle_note : String
   elapsed_ms : Int
   roles : Array[(String, Int)]
+  depth_used : Int
+  capped : Bool
+  weak : Int
 }
 
 ///|
@@ -63,15 +66,50 @@ pub fn ExploreResult::interactive_count(self : ExploreResult) -> Int {
 }
 
 ///|
-/// 探索：默认深度 6。记事本实测 36 节点 / depth 6，留足余量。
+pub fn ExploreResult::depth_used(self : ExploreResult) -> Int {
+  self.depth_used
+}
+
+///|
+/// 是否因为撞 `max_nodes` 而降了深度（true 时报告里要显式写明）。
+pub fn ExploreResult::capped(self : ExploreResult) -> Bool {
+  self.capped
+}
+
+///|
+/// 弱节点数：可交互但没有 automation_id 的目标。这类目标只能靠名字/坐标定位，
+/// 稳定性差，是"覆盖率好看但用例易碎"的主要来源，必须单独计数。
+pub fn ExploreResult::weak(self : ExploreResult) -> Int {
+  self.weak
+}
+
+///|
+/// 探索。`max_nodes` 撞上限时**降深度重采**，而不是截断树：
+/// 截断的树会让覆盖率分母悄悄变小，宁可少两层也要保证统计口径自洽。
 pub fn Session::explore(
   self : Session,
   depth : Int,
+  max_nodes : Int,
   opts : WaitOpts,
 ) -> Result[ExploreResult, String] {
   let start = now_ms()
+  let mut used_depth = depth
+  let mut snap = match self.snapshot(used_depth, false) {
+    Ok(s) => s
+    Err(e) => { return Err(e) }
+  }
+  // 先在稳定态下估规模，再决定要不要降深度（最多降到 2 层）。
+  while snap.nodes() > max_nodes && used_depth > 2 {
+    used_depth = used_depth - 1
+    snap = match self.snapshot(used_depth, false) {
+      Ok(s) => s
+      Err(e) => { return Err(e) }
+    }
+  }
+
+  // 规模定了再等稳：签名 = 节点数 + 根类型 + 根名。
   let sig = fn() -> String {
-    match self.tree_json(depth, false) {
+    match self.tree_json(used_depth, false) {
       Ok(t) =>
         match parse_snapshot(t) {
           Ok(s) =>
@@ -87,14 +125,19 @@ pub fn Session::explore(
   }
   let settled = settle(sig, opts)
   let note = wait_note(settled.waited_ms(), settled.polls(), settled.timed_out())
-  match self.snapshot(depth, false) {
-    Ok(snap) => Ok({
-      tree: snap,
-      wire: model_wire(snap),
-      settle_note: note,
-      elapsed_ms: (now_ms() - start).to_int(),
-      roles: role_histogram(snap.root()),
-    })
-    Err(e) => Err(e)
+  snap = match self.snapshot(used_depth, false) {
+    Ok(s) => s
+    Err(e) => { return Err(e) }
   }
+  let capped = used_depth < depth
+  Ok({
+    tree: snap,
+    wire: model_wire(snap),
+    settle_note: note,
+    elapsed_ms: (now_ms() - start).to_int(),
+    roles: role_histogram(snap.root()),
+    depth_used: used_depth,
+    capped: capped,
+    weak: weak_count(snap.root()),
+  })
 }

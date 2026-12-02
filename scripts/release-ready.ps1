@@ -1,0 +1,83 @@
+# Gate 6: one-shot release check. Every gate must pass before tagging.
+#
+# Order matters and is not negotiable:
+#   1) deny-warn   (static, zero warnings)
+#   2) version     (moon.mod == shared/version.mbt == CHANGELOG entry)
+#   3) sleep lint   (only wait.mbt may sleep)
+#   4) md links     (docs links resolve)
+#   5) tests        (native unit tests, 0 failed)
+#   6) coverage     (MUST run alone: no other moon command in parallel)
+#   7) optional end-to-end (p0-accept + compare-models)
+#
+# Usage:
+#   scripts/release-ready.ps1                 # gates 1-6
+#   scripts/release-ready.ps1 -WithE2E        # + p0-accept + compare-models
+#   scripts/release-ready.ps1 -SkipCoverage   # fast path while iterating
+param(
+  [switch]$WithE2E,
+  [switch]$SkipCoverage,
+  [int]$MinCoverage = 25
+)
+
+$ErrorActionPreference = "Continue"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+$gates = New-Object System.Collections.ArrayList
+
+function Invoke-Gate([string]$name, [string]$script, [string[]]$scriptArgs) {
+  Write-Output ""
+  Write-Output "=== $name ==="
+  $argv = @("-NoProfile", "-File", $script) + $scriptArgs
+  & pwsh @argv
+  $ok = ($LASTEXITCODE -eq 0)
+  [void]$gates.Add([pscustomobject]@{ name = $name; ok = $ok })
+}
+
+Invoke-Gate "deny-warn" "scripts/check-deny-warn.ps1" @()
+Invoke-Gate "version" "scripts/sync-version.ps1" @("-Check")
+Invoke-Gate "sleep" "scripts/check-sleep.ps1" @()
+Invoke-Gate "md-links" "scripts/check-md-links.ps1" @()
+Invoke-Gate "tests" "scripts/check-tests.ps1" @()
+
+if ($SkipCoverage) {
+  Write-Output ""
+  Write-Output "(coverage skipped by -SkipCoverage)"
+} else {
+  Invoke-Gate "coverage" "scripts/check-coverage.ps1" @("-MinPercent", "$MinCoverage")
+}
+
+if ($WithE2E) {
+  Invoke-Gate "p0-accept" "scripts/p0-accept.ps1" @()
+  Invoke-Gate "compare-models" "scripts/compare-models.ps1" @()
+}
+
+Write-Output ""
+Write-Output "=== summary ==="
+$fail = 0
+foreach ($r in $gates) {
+  if ($r.ok) { $mark = "PASS" } else { $mark = "FAIL"; $fail++ }
+  Write-Output ("  {0,-16} {1}" -f $r.name, $mark)
+}
+
+# 每次发布检查都入库，便于回溯"哪个版本在哪个门禁上退化了"
+$py = (Get-Command python -ErrorAction SilentlyContinue).Source
+if ($py) {
+  $argv = @("scripts/store_artifacts.py", "--db", "data/gui_probe.db",
+            "--stage", "release-ready",
+            "--summary", ("release-ready: {0} gates, {1} failed" -f $gates.Count, $fail))
+  if ($fail -eq 0) { $argv += @("--status", "pass") } else { $argv += @("--status", "fail") }
+  foreach ($r in $gates) {
+    if ($r.ok) { $argv += @("--gate", ("{0}=PASS" -f $r.name)) }
+    else { $argv += @("--gate", ("{0}=FAIL" -f $r.name)) }
+  }
+  & $py @argv | Out-Null
+}
+
+Write-Output ""
+if ($fail -gt 0) {
+  Write-Output "RELEASE_READY: NO ($fail gate(s) failed)"
+  exit 1
+}
+Write-Output "RELEASE_READY: YES"
+exit 0

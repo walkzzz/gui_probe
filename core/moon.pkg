@@ -4,4 +4,6 @@ import {
   "moonbitlang/core/json",
 }
 supported_targets = "native"
+// 注意：这里**不能**加 link 配置。core 是库包，带上 link 会让 moon 尝试给 core 链一个
+// core.exe（没有 main，LNK2019）。测试 exe 的 DLL 依赖靠运行时 PATH 解决（见 scripts/check-tests.ps1）。
 options("native-stub": ["uia_stub.c"])

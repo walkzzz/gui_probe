@@ -55,15 +55,29 @@ Sprint 1 DoD：
 
 | 日 | 状态 | 实证 |
 | --- | --- | --- |
-| D1 | 完成 | `core/wait.mbt` 落地：`now_ms/sleep_ms/wait_until/settle/wait_note`；`uia_stub.c` 的 `gpw_sleep/gpw_ticks` 是唯一睡眠出口；`explore` 实测 `stable in 250ms / 2 polls` |
+| D1 | 完成 | `core/wait.mbt` 落地：`now_ms/sleep_ms/wait_until/settle/wait_note`；`uia_stub.c` 的 `gpw_sleep/gpw_ticks` 是唯一睡眠出口；`explore` 实测 `stable in 234ms / 2 polls` |
 | D2 | 完成（回退未单独验证） | `native/uia_bridge/src/input.rs`：Value 失败→`set_focus`+`{CTRL}a`+`{DEL}`+`send_text`；记事本仍走 Value 路径，键盘路径尚无用例触发 |
-| D3 | 完成（去重/`max_nodes` 未做） | `core/explore.mbt` 先 `settle`（节点数+根类型+根名）再采集；实测 45 节点 `truncated=false` |
-| D4 | 部分 | `core/model.mbt::role_of` 五类角色（click/edit/box/text/?）；`weak` 标记未做 |
-| D5 | 完成（用文本 wire，不是 JSON） | `model_wire`：DFS 前序 + `e0..en` 重编号 + 固定字段序；一次 explore 输出 2904 字节 |
-| D6 | 待做 | `scripts/compare-models.ps1` 未写 |
-| D7 | 部分 | README/`docs/DATASTORE.md` 已补探索器与成果库用法 |
+| D3 | 完成 | `core/explore.mbt`：撞 `max_nodes` 时**降深度重采**而不是截断树（实测 `explore ... 20` → `depth=2 nodes=14 capped=true`）；正常路径 `depth=6 nodes=45 capped=false` |
+| D4 | 完成 | `role_of` 五类角色 + `weak_count`；实测记事本 `interactive=22 weak=14`（14 个可交互目标没有 auto_id，是用例稳定性的主要风险） |
+| D5 | 完成（文本 wire，不是 JSON） | `model_wire`：DFS 前序 + `e0..en` 重编号 + 固定字段序；一次 explore 输出 2920 字节 |
+| D6 | 完成 | `scripts/compare-models.ps1` 实测 `MODEL_STABLE 46 nodes`，退出码 0 |
+| D7 | 完成 | README/`docs/DATASTORE.md` 已补探索器、成果库与门禁用法 |
 
-额外落地（原计划外）：`scripts/store_artifacts.py` + `store-artifacts.ps1` + `query_store.py` + `dbx_mcp_probe.py`，把验收报告/模型/门禁/日志写进 `data/gui_probe.db`，并已注册为 DBX 连接 `gui-probe store`，DBX MCP 查询实测 2 行 1ms。
+额外落地（原计划外）：
+
+1. **单测与门禁**：20 条 MoonBit 白盒测试全绿；`scripts/` 下 6 个门禁（deny-warn / version / sleep / md-links / tests / coverage）+ `release-ready` 一票通过，实测 `RELEASE_READY: YES`。
+2. **版本单一真源**：`moon.mod` → `shared/version.mbt`（生成物，禁止手改）→ `CHANGELOG.md` 的 `[0.1.0]`，由 `sync-version.ps1 -Check` 三方对齐校验。
+3. **成果库**：`scripts/store_artifacts.py` 等把报告/模型/门禁/日志写进 `data/gui_probe.db`，并注册为 DBX 连接 `gui-probe store`，DBX MCP 查询实测可用。
+
+覆盖率基线（`moon test --enable-coverage --target native --no-parallelize` 之后 `moon coverage report -f summary`）：
+
+```
+core\model.mbt: 62/68      shared\dto.mbt: 53/59      core\snapshot.mbt: 32/107
+core\uia.mbt: 0/54        core\explore.mbt: 0/40    core\session.mbt: 0/128
+core\locator.mbt: 0/27    cli\main.mbt: 0/161       Total: 188/685 = 27.4%
+```
+
+阈值暂定 25%：会调 COM 的模块（`session`/`explore`/`locator`/`cli`）天然难以单测，靠 `p0-accept` 与 `compare-models` 这类端到端门禁兜底。
 
 ## Sprint 2（第 2–3 周）：用例内核 + 快照差异
 

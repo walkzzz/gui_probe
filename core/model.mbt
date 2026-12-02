@@ -107,6 +107,25 @@ pub fn model_wire(s : Snapshot) -> String {
 }
 
 ///|
+/// 弱节点计数：可交互（click/edit）但 automation_id 为空。
+/// 这类节点只能靠 name/坐标定位，是用例稳定性的主要风险来源。
+pub fn weak_count(root : NodeView) -> Int {
+  let mut n = 0
+  for node in root.flatten() {
+    let r = role_of(node.control_type, node.class_name)
+    let interactive = match r {
+      Role::Clickable => true
+      Role::Editable => true
+      _ => false
+    }
+    if interactive && node.automation_id.is_empty() {
+      n = n + 1
+    }
+  }
+  n
+}
+
+///|
 /// 角色直方图，按数量降序、同数量按名字升序（稳定可比）。
 pub fn role_histogram(root : NodeView) -> Array[(String, Int)] {
   let counts : Map[String, Int] = Map([])

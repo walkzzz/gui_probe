@@ -89,24 +89,57 @@ options(
 8. `String::substring`/`str[:i].to_string()` 在 `--deny-warn` 下都是 deprecated；切片转 String 要 `.to_owned()`。
 9. 泛型函数语法是 `fn[T] name(...)`，`fn name[T](...)` 直接解析失败；`not(x)` 也 deprecated，用 `!x`。
 10. 跨包字段访问可以，但**警告是按包算的**：`shared` 里定义的 `Rect` 只在 `core` 构造，`shared` 仍报 `unused struct`。解法是把构造放进 `shared` 自己（`Rect::new`）。
+11. 改过源码后直接跑 `--enable-coverage`，会撞 `counter length mismatch ... remove stale coverage outputs`。门禁里已内置 `moon coverage clean`；手工跑记得先 clean。
+12. `match` 分支体要多条语句时**必须加花括号**，`=> let x = ...` 会报 `Parse error, unexpected token let`。
+13. 测试文件名 `*_test.mbt` 会被当**黑盒测试**（只能引用 `@pkg.X`），要写白盒裸名必须用 `*_wbtest.mbt`。
+14. 库包别在 `moon.pkg` 里配 `link`：`moon build` 会尝试给库包链一个 `core.exe`，没有 `main` 就 `LNK2019`；测试 exe 自持链接靠 `uia_stub.c` 里的 `/alternatename` 兜底（别名函数**不能 static**）。
 
 ## 探索器用法
 
 ```powershell
 # 收敛后采集，输出可比对模型 + 截图，并打印节点/角色统计
 _build\native\debug\build\cli\cli.exe explore draft\_p1\explore.txt
+
+# 收窄节点上限：撞上限会自动降深度重采，并打印 capped/weak
+_build\native\debug\build\cli\cli.exe explore draft\_p1\narrow.txt 20
 ```
 
 输出形如：
 
 ```
-nodes=45 truncated=false
-settle: stable in 250ms / 2 polls elapsed=312ms
+nodes=45 truncated=false depth=6 capped=false weak=14
+settle: stable in 234ms / 2 polls elapsed=343ms
 interactive=22
   role click: 21 ...
 ```
 
+`max_nodes=20` 时降深度（不截断树，保证覆盖率分母自洽）：
+
+```
+nodes=14 truncated=false depth=2 capped=true weak=4
+```
+
+- `depth` 是实际用的采集深度，`capped` 表示撞到 `max_nodes` 后降过深度。
+- `weak` 是可交互但**没有 automation_id** 的目标数：记事本常态 14 个，这是用例定位稳定性的主要风险面，落用例前先看这个数。
+
 模型 wire 是文本、每行一个节点（`e0|role|type|name|class|auto|l,t,r,b`），DFS 前序重编号，所以两次运行可直接 `diff`。等待全部走 `core/wait.mbt`（`wait_until`/`settle`），`uia_stub.c` 的 `gpw_sleep` 是唯一睡眠出口。
+
+## 门禁与发版
+
+迭代固定顺序：改代码 → `check-deny-warn` → `check-tests` → `check-coverage` → 端到端。最终由 `release-ready` 一票通过：
+
+```powershell
+scripts\release-ready.ps1              # 6 个门禁：deny-warn / version / sleep / md-links / tests / coverage
+scripts\release-ready.ps1 -WithE2E     # 再加 p0-accept + compare-models
+scripts\release-ready.ps1 -SkipCoverage
+```
+
+铁律：
+
+1. **跑覆盖率时不能并行跑任何其他 moon 命令**，否则覆盖率数据被冲掉或报 `LNK1104`。
+2. 版本真值只有 `moon.mod`；`shared/version.mbt` 是生成物，用 `scripts/sync-version.ps1` 重建，`-Check` 会校验它和 `CHANGELOG.md` 里的 `[版本]` 一致。
+3. 所有等待只走 `core/wait.mbt`；`check-sleep.ps1` 会发现裸 sleep。
+4. 每个门禁结论都会自动写进成果库（stage=`release-ready`），退化能回溯。
 
 ## 成果库（DBX / SQLite）
 

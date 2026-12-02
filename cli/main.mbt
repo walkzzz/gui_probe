@@ -10,6 +10,7 @@ fn usage() -> Unit {
   println("  doctor   自检：COM → 启动记事本 → 绑定窗口 → 采集 → 定位 → 写值读回 → 关闭")
   println("  tree     采集当前记事本窗口的树并打印前若干行")
   println("  explore  收敛后采集并输出可比对模型（参数：输出文件路径）")
+  println("  version  打印版本（来自 moon.mod，单一真源）")
   println("  help     本帮助")
 }
 
@@ -155,7 +156,8 @@ fn cmd_tree() -> Unit {
 
 ///|
 /// explore：探索 → 收敛 → 输出 wire（可直接 diff 两次运行）。
-fn cmd_explore(out_path : String) -> Unit {
+/// `max_nodes` 省略时用 400；撞上限会自动降深度并把 capped=true 打出来。
+fn cmd_explore(out_path : String, max_nodes : Int) -> Unit {
   let cfg = @shared.SessionConfig::default()
   let session = match @core.Session::open(cfg) {
     Ok(s) => s
@@ -178,9 +180,9 @@ fn cmd_explore(out_path : String) -> Unit {
       return
     }
   }
-  match session.explore(6, @core.WaitOpts::default()) {
+  match session.explore(6, max_nodes, @core.WaitOpts::default()) {
     Ok(r) => {
-      println("nodes=\{r.nodes()} truncated=\{r.truncated()}")
+      println("nodes=\{r.nodes()} truncated=\{r.truncated()} depth=\{r.depth_used()} capped=\{r.capped()} weak=\{r.weak()}")
       println("settle: \{r.settle_note()} elapsed=\{r.elapsed_ms()}ms")
       println("interactive=\{r.interactive_count()}")
       for (role, n) in r.roles() {
@@ -206,6 +208,26 @@ fn cmd_explore(out_path : String) -> Unit {
 }
 
 ///|
+/// 十进制字符串 -> 非负整数。非法/为空时返回 deflt（不为命令行引入 strconv 依赖）。
+fn digits_to_int(s : String, deflt : Int) -> Int {
+  if s.is_empty() {
+    return deflt
+  }
+  let mut v = 0
+  for ch in s {
+    if ch < '0' || ch > '9' {
+      return deflt
+    }
+    v = v * 10 + (ch.to_int() - '0'.to_int())
+  }
+  if v <= 0 {
+    deflt
+  } else {
+    v
+  }
+}
+
+///|
 fn main {
   let argv = @env.args()
   let cmd = if argv.length() > 1 {
@@ -216,12 +238,20 @@ fn main {
   match cmd {
     "doctor" => cmd_doctor(notepad_exe())
     "tree" => cmd_tree()
-    "explore" =>
-      if argv.length() > 2 {
-        cmd_explore(argv[2])
+    "version" => println("gui-probe \{@shared.version}")
+    "explore" => {
+      let out = if argv.length() > 2 {
+        argv[2]
       } else {
-        cmd_explore("draft/explore.txt")
+        "draft/explore.txt"
       }
+      let max_nodes = if argv.length() > 3 {
+        digits_to_int(argv[3], 400)
+      } else {
+        400
+      }
+      cmd_explore(out, max_nodes)
+    }
     "help" => usage()
     _ => {
       println("未知子命令: \{cmd}")
@@ -229,4 +259,5 @@ fn main {
     }
   }
 }
+
 

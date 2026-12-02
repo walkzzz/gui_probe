@@ -37,6 +37,57 @@ extern char *gp_last_error(void);
 extern void gp_free_string(char *p);
 extern int32_t gp_live_handles(void);
 
+/* ---- 单测可执行物的兜底符号 ----
+ * 纯逻辑测试（model/wait/shared）不该依赖 Rust 桥；但 libcore 里带着本 stub，
+ * 链接测试 exe 时 gp_* 一律未定义。MSVC 的 /alternatename 只在符号**未被解析**时
+ * 才改用别名，所以：
+ *   - 正式产物（cli.exe 已链 uia_bridge.dll.lib）→ 用真桥；
+ *   - 测试 exe（没链 DLL）→ 落到这些"空实现"，只保证能跑纯逻辑。
+ * 这些 stub 不参与任何真实交互，别拿它们当功能实现。 */
+int32_t gp_stub_init(int32_t apartment) { (void)apartment; return -2; }
+int32_t gp_stub_generation(void) { return 0; }
+int32_t gp_stub_launch(const char *a, const char *b, const char *c) {
+  (void)a; (void)b; (void)c; return -3;
+}
+int32_t gp_stub_bind_window(int32_t pid, int32_t timeout_ms) {
+  (void)pid; (void)timeout_ms; return -4;
+}
+char *gp_stub_list_windows(void) { return NULL; }
+char *gp_stub_tree(int32_t r, int32_t d, int32_t h) { (void)r; (void)d; (void)h; return NULL; }
+int32_t gp_stub_find(int32_t ref, const char *j) { (void)ref; (void)j; return -6; }
+char *gp_stub_get_prop(int32_t ref, int32_t prop) { (void)ref; (void)prop; return NULL; }
+int32_t gp_stub_screenshot(int32_t ref, const char *p) { (void)ref; (void)p; return -8; }
+int32_t gp_stub_invoke(int32_t ref) { (void)ref; return -8; }
+int32_t gp_stub_toggle(int32_t ref) { (void)ref; return -8; }
+int32_t gp_stub_select_item(int32_t ref) { (void)ref; return -8; }
+int32_t gp_stub_close(int32_t ref) { (void)ref; return -8; }
+int32_t gp_stub_set_value(int32_t ref, const char *t) { (void)ref; (void)t; return -8; }
+void gp_stub_release(int32_t ref) { (void)ref; }
+char *gp_stub_last_error(void) { return NULL; }
+void gp_stub_free_string(char *p) { (void)p; }
+int32_t gp_stub_live_handles(void) { return 0; }
+
+#ifdef _MSC_VER
+#pragma comment(linker, "/alternatename:gp_init=gp_stub_init")
+#pragma comment(linker, "/alternatename:gp_generation=gp_stub_generation")
+#pragma comment(linker, "/alternatename:gp_launch=gp_stub_launch")
+#pragma comment(linker, "/alternatename:gp_bind_window=gp_stub_bind_window")
+#pragma comment(linker, "/alternatename:gp_list_windows=gp_stub_list_windows")
+#pragma comment(linker, "/alternatename:gp_tree=gp_stub_tree")
+#pragma comment(linker, "/alternatename:gp_find=gp_stub_find")
+#pragma comment(linker, "/alternatename:gp_get_prop=gp_stub_get_prop")
+#pragma comment(linker, "/alternatename:gp_screenshot=gp_stub_screenshot")
+#pragma comment(linker, "/alternatename:gp_invoke=gp_stub_invoke")
+#pragma comment(linker, "/alternatename:gp_toggle=gp_stub_toggle")
+#pragma comment(linker, "/alternatename:gp_select_item=gp_stub_select_item")
+#pragma comment(linker, "/alternatename:gp_close=gp_stub_close")
+#pragma comment(linker, "/alternatename:gp_set_value=gp_stub_set_value")
+#pragma comment(linker, "/alternatename:gp_release=gp_stub_release")
+#pragma comment(linker, "/alternatename:gp_last_error=gp_stub_last_error")
+#pragma comment(linker, "/alternatename:gp_free_string=gp_stub_free_string")
+#pragma comment(linker, "/alternatename:gp_live_handles=gp_stub_live_handles")
+#endif
+
 /* Bytes -> 临时 C 串（调用方负责 free） */
 static char *dup_bytes(moonbit_bytes_t b) {
   if (b == NULL) {
@@ -168,3 +219,5 @@ int32_t gpw_mkdirp(moonbit_bytes_t path) {
   free(p);
   return 0;
 }
+
+

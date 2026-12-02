@@ -148,6 +148,12 @@ pub fn parse_snapshot(text : String) -> Result[Snapshot, String] {
   let v = @json.parse(text) catch {
     _ => { return Err("tree JSON 解析失败") }
   }
+  parse_snapshot_json(v)
+}
+
+///|
+/// 已解析的 JSON -> Snapshot。拆出来是为了能对"坏结构"单独写单测（不用拼字符串）。
+pub fn parse_snapshot_json(v : @json.Json) -> Result[Snapshot, String] {
   let root = match j_get(v, "root") {
     Some(r) => parse_node(r)
     None => { return Err("tree JSON 缺少 root") }
@@ -157,7 +163,7 @@ pub fn parse_snapshot(text : String) -> Result[Snapshot, String] {
     truncated: j_key_bool(v, "truncated"),
     generation: j_key_int(v, "generation"),
     root: root,
-    raw: text,
+    raw: "",
   })
 }
 
