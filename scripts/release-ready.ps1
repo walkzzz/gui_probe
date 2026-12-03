@@ -24,6 +24,7 @@
 #   scripts/release-ready.ps1 -WithSoak       # + soak（后端 12 循环的 RSS/句柄采样）
 #   scripts/release-ready.ps1 -WithPaint      # + paint-accept（画图：采集/定位/点击/diff + MCP 一轮）
 #   scripts/release-ready.ps1 -WithForms      # + compare-forms（CLI/桌面/MCP 三形态一致）
+#   scripts/release-ready.ps1 -WithIntegrations # + integrations-accept（pytest/Robot + 截图交叉校验 + 计划生成）
 #   scripts/release-ready.ps1 -SkipCoverage   # fast path while iterating
 #   scripts/release-ready.ps1 -SkipSite        # skip the dashboard's browser tests
 #   scripts/release-ready.ps1 -SkipReplay -SkipSite -NoStore   # headless CI (no desktop/browser/db)
@@ -38,6 +39,7 @@ param(
   [switch]$WithSoak,
   [switch]$WithPaint,
   [switch]$WithForms,
+  [switch]$WithIntegrations,
   [switch]$SkipCoverage,
   [switch]$SkipSite,
   [switch]$SkipReplay,
@@ -143,6 +145,10 @@ if ($WithPaint) {
 # P9：同一场景三形态，归一化后的 diff 三元组必须一致
 if ($WithForms) {
   Invoke-Gate "forms" "scripts/compare-forms.ps1" @()
+}
+
+if ($WithIntegrations) {
+  Invoke-Gate "integrations" "scripts/integrations-accept.ps1" @()
 }
 
 Write-Output ""

@@ -20,6 +20,7 @@
 | P9 | 多形态一致 | 桌面端 / CLI / MCP 三形态跑同一用例集，归一化后结果一致 | `scripts/compare-forms.ps1` 三项全绿 | 完成：三形态 `+2/-3/~2` 一致；见 `docs/FORMS.md` |
 | P10 | 发布 | 版本化、安装包、文档站、示例用例库 | 新机器按 README 三条命令跑通 doctor | 未开始 |
 | P11 | 多应用 | 启动白名单扩到第二个应用（画图）；定位/点击从"只认 automation_id"扩到 name/control_type；MCP 用 `app` 参数复用 | 画图能跑完"启动→采集→定位→点击→diff"，CLI 与 MCP 都通过 | 完成：画图 42 节点、`image` 唯一、`OptionsButton` 点击稳定 `+2/-0/~0`；门禁 `-WithPaint`；见 `docs/APPS.md` |
+| P12 | 框架衔接 | 探针 + 截图交叉校验 → 推理测试计划 → 生成 pytest/Robot 脚本；两应用案例 | pytest 与 Robot 全绿、计划覆盖可测点、跑完零残留进程 | 完成：pytest 14 passed / 1 skipped；Robot 12 passed / 2 skipped（0 failed）；`in_window==nodes`；门禁 `-WithIntegrations`；见 `docs/INTEGRATIONS.md` |
 
 ## P0 已固化的实测事实（后续阶段的前提，不要推翻）
 

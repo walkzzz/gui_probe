@@ -35,3 +35,8 @@ data/*.db-journal
 .idea/
 .DS_Store
 Thumbs.db
+
+# Python 集成层的缓存
+__pycache__/
+.pytest_cache/
+*.pyc

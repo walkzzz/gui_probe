@@ -187,6 +187,7 @@ Sprint 5 风险：
 | GPU/DPI 缩放 | 不同缩放比下采集结果一致 | 未开始 |
 | 发布准备（P10） | 新机器三条命令跑通 doctor | 未开始 |
 | 第二个应用（P11） | 画图能走完采集/定位/点击/diff | 完成：42 节点、`image` 唯一、`+2/-0/~0`，MCP 同过 |
+| 框架衔接（P12） | pytest/Robot 能直接跑；探针×截图一致；计划可推理；零残留 | 完成：pytest 14/1 skip、Robot 12/2 skip、0 failed；`in_window==nodes`；门禁 `-WithIntegrations` |
 
 Sprint 6 风险：
 

@@ -9,6 +9,28 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.21] - 2026-12-03
+
+P12：把"能跑一轮"扩成"能被测试框架接住"——探针 × 截图交叉校验 → 推理计划 → 生成 pytest / Robot 脚本。
+
+### 新增
+
+- `tools/shot.py`：读 `desk-snap` 的 raw + model，截屏并画 overlay；判定"控件框是否都在窗口内"与"可点控件框内是否纯色"，末行 `SHOT_MATCH ... verdict=OK|SUSPECT`。截取范围以 UIA 根 bounds 为准，截图前临时置顶、截后取消，避免截到压在上面的终端。
+- `tools/plan.py`：从控件树推理测试计划（`docs/plans/<app>.md` + plan.json），可测点分 P0/P1/P2 并标注定位置信度；`--pid` 时在真实例上逐点验证定位（automation_id → name → control_type，只接受 hits==1），未验证通过的点不生成脚本。
+- `integrations/gpkit/gp.py`：pytest 与 Robot 共用的薄客户端（`Probe`），所有动作仍是"写文本 / 按属性点击"。
+- `integrations/pytest/`：手写验收 5 条（采集、探针×截图一致、定位、点击、画图浮层）。
+- `integrations/robot/GpProbeLibrary.py` + `apps.robot`：关键字库 9 个 + 套件 4 条。
+- 生成脚本 `integrations/generated/`：pytest 10 条、Robot 10 条，全部来自真实控件树；状态相关控件在运行时不满足时 `skip` 而不是假红。
+- `scripts/integrations-accept.ps1`（`-WithIntegrations`）：两应用全链路 + 两套框架 + 零残留收尾。实测 pytest 14 passed / 1 skipped，Robot 12 passed / 2 skipped / 0 failed。
+- `docs/INTEGRATIONS.md`：链路、坐标基准、用法、计划推理规则、已知边界。
+
+### 修复
+
+- **实例收尾**：`Probe.close()` 不再只 `taskkill` launcher pid。记事本/画图都是"壳进程 + 窗口进程"，只杀壳会留下窗口；现在按窗口标题拿到持窗 pid，再兜底收掉本次 launch 之后起来的同类进程，最后按标题确认窗口已消失，仍存活则报错。
+- **截图坐标基准**：UIA 根 bounds 与 Win32 `GetWindowRect` 混用会让 `in_window` 从 42 掉到 2；统一以 UIA 根框为准，超过 8px 差异输出 `frame_mismatch`。
+- **空壳实例**：新建实例前几百毫秒可能只抓到 1 个节点；`Probe.snap` 与门禁都重采最多 3~4 次再判。
+- 生成用例只保留 `Document/Edit` 写入与 `Button/TabItem/CheckBox/RadioButton/SplitButton` 的安全点击；MenuItem 缺 `InvokePattern`（`gp_invoke: E_GENERAL`）与关闭/最小化都不生成。
+
 ## [0.1.20] - 2026-12-02
 
 P11 起步：把基准从"只有记事本"扩到第二个应用——本地画图（mspaint）。

@@ -145,6 +145,7 @@ scripts\release-ready.ps1 -WithMcpHttp # 再加 mcp-http-accept：HTTP 一轮 + 
 scripts\release-ready.ps1 -WithSoak    # 再加 soak：后端 12 循环的 RSS/句柄采样
 scripts\release-ready.ps1 -WithPaint   # 再加 paint-accept：画图采集/定位/点击/diff + MCP 一轮
 scripts\release-ready.ps1 -WithForms   # 再加 compare-forms：CLI/桌面/MCP 三形态一致
+scripts\release-ready.ps1 -WithIntegrations # 再加 integrations-accept：pytest/Robot + 截图交叉校验 + 计划生成
 scripts\release-ready.ps1 -SkipCoverage
 scripts\release-ready.ps1 -SkipSite             # 跳过页面测试（没有 node 的机器）
 scripts\release-ready.ps1 -SkipReplay -SkipSite -NoStore   # 无桌面/无浏览器的 CI 用：跳过回放、页面测试与入库

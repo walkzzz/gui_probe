@@ -9,7 +9,7 @@
 
 name = "forgui/gui-probe"
 
-version = "0.1.20"
+version = "0.1.21"
 
 preferred_target = "native"
 
