@@ -56,9 +56,24 @@ $gates = New-Object System.Collections.ArrayList
 function Invoke-Gate([string]$name, [string]$script, [string[]]$scriptArgs) {
   Write-Output ""
   Write-Output "=== $name ==="
+  # 每个门禁前后夹一层"基线排除"：跑完把"这一段新冒出来的" notepad/mspaint 收掉。
+  # 不是替门禁遮丑——真实例的门禁本来就该自己关（test-product.ps1 就是这么做的）；
+  # 这里的用处是**别把上一段的残留算到下一段头上**：mcp 冒烟的 taskkill 杀的是
+  # launch 返回的 pid，而记事本的窗口进程未必是那个 pid，留下的进程会让后面
+  # integrations 的"零残留"判据凭空变红，人一看日志还以为 pytest 没关实例。
+  # reclaimed>0 说明某个门禁自己漏了收尾，这一行就是那件事的证据。
+  $sut = @("notepad", "mspaint")
+  $base = @(Get-Process $sut -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
   $argv = @("-NoProfile", "-File", $script) + $scriptArgs
   & pwsh @argv
   $ok = ($LASTEXITCODE -eq 0)
+  $ours = @(Get-Process $sut -ErrorAction SilentlyContinue | Where-Object { $base -notcontains $_.Id })
+  if ($ours.Count -gt 0) {
+    $pids = ($ours | ForEach-Object { "$($_.ProcessName)#$($_.Id)" }) -join ","
+    $ours | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 400
+    Write-Output ("  gate-leftover reclaimed={0} ({1})" -f $ours.Count, $pids)
+  }
   [void]$gates.Add([pscustomobject]@{ name = $name; ok = $ok })
 }
 

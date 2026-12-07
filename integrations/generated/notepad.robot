@@ -31,27 +31,3 @@ notepad click e25
     Capture Model
     Click Control    automation_id=RewriteDropDownButton
     Click Should Change Model
-
-notepad click e26
-    Launch App    notepad
-    Skip If Missing    automation_id=FREButton
-    Locate Should Hit    automation_id=FREButton
-    Capture Model
-    Click Control    automation_id=FREButton
-    Click Should Change Model
-
-notepad click e27
-    Launch App    notepad
-    Skip If Missing    automation_id=AvatarButton
-    Locate Should Hit    automation_id=AvatarButton
-    Capture Model
-    Click Control    automation_id=AvatarButton
-    Click Should Change Model
-
-notepad click e28
-    Launch App    notepad
-    Skip If Missing    automation_id=SettingsButton
-    Locate Should Hit    automation_id=SettingsButton
-    Capture Model
-    Click Control    automation_id=SettingsButton
-    Click Should Change Model

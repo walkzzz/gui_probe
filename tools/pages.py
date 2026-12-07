@@ -1,0 +1,433 @@
+"""页面发现与采集：从控件树里找"导航控件"，逐页采控件树 + 截图。
+
+设计规矩（这一层不认识任何具体产品）：
+  - 产品特有的东西（exe、深度、环境变量、导航控件的类名前缀、"这页是谁"的判据）全在
+    `targets/<name>.json` 里，由 gpkit.target 读进来；
+  - 点击一律走 `Probe.click_at()`（UIA 有元素没 Invoke 也没关系，坐标点击 + 结构变化断言）；
+  - 页面的身份用 profile 的 identity（CAD 是功能区标题 rb-body），比节点数可靠；
+  - 危险入口（关闭/保存/打开/新建/打印/导出/登录 + 档案里的额外名单）不参与采集。
+
+产物（给 tools/testpoints.py 吃）：
+  index.json   页面清单 + 每页的 model/raw/png/签名/入口控件/父页
+  pages.md     人读目录（带截图）
+  每页 raw.json / model.txt / png / overlay.png
+
+末行：PAGES_OK pages=N uniq=M out=<dir>
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "integrations"))
+
+from gpkit.gp import Probe, ProbeError, model_nodes  # noqa: E402
+from gpkit.page import body_of, signature, slugify, tip_candidates  # noqa: E402
+from gpkit.target import load_target  # noqa: E402
+
+
+def identity_of(nodes: list[dict], t) -> str:
+    """页面身份：档案指的那一列（CAD 是功能区标题 rb-body）。判据本体在 gpkit.page。"""
+    want_cls, want_auto = t.identity_class, t.identity_auto
+    for n in nodes:
+        if want_cls and n["class"] == want_cls:
+            return n["name"]
+        if want_auto and n["auto"] == want_auto:
+            return n["name"]
+    return ""
+
+
+def nav_candidates(nodes: list[dict], t) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+    """导航控件分四类：标签页 / 功能区下拉 / 状态栏下拉 / 顶栏面板。
+
+    网页控件的稳定标识常放在 CSS 类列（`rb-lg-arrow`），automation_id 反而是空的，
+    所以 key 取 auto 优先、没有就用 class。同类里重复的自动化标识不能拿来做定位，
+    下拉就退回"名字唯一"（`圆 options` 这类名字在这套 SUT 里是唯一的）。
+
+    唯一性按 **（类名, 名字）** 数，不按全树名字数：功能区面板标题 `绘制` 的按钮
+    叫 `rb-panel-title has-more`，而它所属的分组 Group 也叫 `绘制`——按全树数会
+    数出 2，把整个面板标题下拉静悄悄丢掉（这是漏采 绘制/修改 下拉的真实原因）。
+    """
+    nav = t.nav
+    auto_key = Counter(n["auto"] for n in nodes if n["auto"])
+    cls_key = Counter(n["class"] for n in nodes if n["class"])
+    cls_name_key = Counter((n["class"], n["name"]) for n in nodes if n["name"])
+    tabs, ribbon, status, panels = [], [], [], []
+    for n in nodes:
+        auto, cls, name = n["auto"], n["class"], n["name"]
+        key = auto or cls
+        if nav.denied(name, key):
+            continue
+        uniq = name and cls_name_key[(cls, name)] == 1
+        if n["type"] == nav.tab_type and auto and auto_key[auto] == 1:
+            tabs.append(n)
+        elif uniq and (nav.is_ribbon(cls) or nav.is_panel_title(cls)):
+            ribbon.append(n)          # 面板标题下拉和按钮下拉同属"当前标签页的子面板"
+        elif uniq and nav.is_status(cls):
+            status.append(n)
+        elif cls in nav.panels and cls_key[cls] == 1:
+            panels.append(n)
+    tabs.sort(key=lambda n: n["bounds"][0])
+    ribbon.sort(key=lambda n: (n["bounds"][1], n["bounds"][0]))  # 按行、再按左→右
+    return tabs, ribbon, status, panels
+
+
+def wait_until(p: Probe, tag: str, pred, timeout: float = 3.0, interval: float = 0.15):
+    """等到快照满足条件为止，返回最后一张快照（等不到也返回，由调用方判对错）。
+
+    不用固定 sleep：0.3 秒在快机器上是白等，在慢机器上是不够——两种都会让采集结果随机。
+    轮询的粒度就是"重新取一次树"，条件成立即走，永远不猜。
+    """
+    end = time.time() + timeout
+    snap = p.snap(tag)
+    while not pred(snap) and time.time() < end:
+        time.sleep(interval)
+        snap = p.snap(tag)
+    return snap
+
+
+def record(p: Probe, t, tag: str, idx: int, name: str, nav: str, parent: str,
+           sigs: dict, rows: list, snap=None, min_nodes: int = 0, entry_cls: str = "") -> dict:
+    # WebView2 的无障碍树是"按需建立、断连即收"的：只拿到窗口框架时再等一会儿，
+    # 别把 14 个壳节点当成一个页面存下来。
+    snap = snap or p.snap(tag)
+    floor = min_nodes or t.min_nodes
+    deadline = time.time() + 6
+    while snap.nodes < floor and time.time() < deadline:
+        time.sleep(0.6)
+        snap = p.snap(tag)
+    nodes = model_nodes(snap.text)
+    body = identity_of(nodes, t)
+    sig = signature(snap.text)
+    shot = p.shot(snap, tag)
+    row = {
+        "idx": idx, "slug": tag, "name": name, "nav_auto": nav, "parent": parent,
+        # 入口控件的类名单独记：面板标题这类控件的 class 是共用样式类、名字又和容器重名，
+        # 套件里只按名字点会"定位不到唯一控件"。类名留在资产里，生成器才能原样带上。
+        "entry_cls": entry_cls,
+        "nodes": snap.nodes, "body": body, "signature": sig, "dedup": sigs.get(sig),
+        "raw": str(snap.raw), "model": str(snap.model),
+        "png": shot["png"], "overlay": shot["overlay"], "_snap": snap,
+        "verdict": shot["verdict"], "in_window": shot["in_window"],
+    }
+    sigs.setdefault(sig, tag)
+    rows.append(row)
+    print(f"  page {tag} nodes={snap.nodes} body={body or '-'} "
+          f"verdict={shot['verdict']} dup_of={row['dedup'] or '-'}")
+    return row
+
+
+def collect_tips(p: Probe, t, snap, nodes: list[dict], budget: int) -> dict:
+    """对"只有图标"的按钮逐个悬停，把提示文字记成它的内容。
+
+    为什么要单独一轮：这类按钮在无障碍树里 name 为空或只有半个名字（`删除`），
+    界面上也只有图标，真正的内容（命令名 + 快捷键）只在悬停提示里。
+    不采这一轮，测试点和断言就只能绕开它们，等于这一整类控件不存在。
+
+    预算按页算（budget），且**每页都报账**：候选多少、拿到多少、没提示多少。
+    "没提示"是事实（有的控件就是不弹气泡），不能算成"没采"。
+    """
+    cands = tip_candidates(nodes, t.nav.icon_only, t.nav.deny)
+    limit = 0 if budget < 0 else (len(cands) if budget == 0 else min(budget, len(cands)))
+    got, none = [], []
+    for n in cands[:limit]:
+        r = p.hover_tip(snap, auto=n["auto"], name=n["name"], cls=n["class"])
+        item = {"id": n["id"], "name": n["name"], "cls": n["class"],
+                "bounds": n["bounds"], "tip": r["tip"], "cmd": r["cmd"], "state": r["state"]}
+        (got if r["state"] == "got" else none).append(item)
+    # 悬停完把鼠标放回画布：气泡不收掉会盖住下面要点的箭头
+    l, tp, rr, bb = p.window_rect()
+    if rr > l and bb > tp:
+        p._hover_xy(l + (rr - l) // 2, tp + (bb - tp) * 3 // 4)
+    return {"candidates": len(cands), "budget": limit,
+            "got": got, "none": none,
+            "skipped": max(0, len(cands) - limit)}
+
+
+def click_node(p: Probe, t, snap, node: dict, expect_body: str = "", strict: bool = True,
+               tag: str = "nav") -> bool:
+    """点一个导航控件，返回"结构是否真的变了"。
+
+    标签页必须变（`strict=True`，没变就是失败，除非已经在目标页）；
+    下拉/箭头允许不开（`strict=False`）：CAD 里"测量 options"这类控件点了确实没反应，
+    那是要记下来的事实，不该让整轮采集崩掉。
+
+    标签页的身份是**等一下再看**的：切页动画没走完时树里还是上一页的标题，
+    立刻判会得到"期望输出实际管理"这种假失败。
+    """
+    d = p.click_at(snap, auto=node["auto"], name=node["name"], cls=node["class"])
+    if d["added"] + d["removed"] + d["changed"] < 1:
+        # 已经是这一页（启动就停在"开始"页）时点击本来就不会有变化，这不算失败；
+        # 但如果期望的标题不是当前标题，那就是真没点动。
+        got = identity_of(model_nodes(d["after"].text), t) if d["after"].nodes >= 20 else ""
+        if got and expect_body and got == expect_body:
+            return True
+        if not strict:
+            # 第一下常常只把窗口激活（坐标点击必踩），再点一次才真开。
+            # 只有"再点一次也没变"才算这个控件不弹层。
+            d = p.click_at(d["after"], auto=node["auto"], name=node["name"], cls=node["class"])
+            if d["added"] + d["removed"] + d["changed"] < 1:
+                return False
+        else:
+            raise ProbeError(f"点了没变化：{node['name'] or node['auto'] or node['class']}")
+    if expect_body:
+        seen = identity_of(model_nodes(d["after"].text), t) if d["after"].nodes >= 20 else ""
+        end = time.time() + 2.5
+        while seen != expect_body and time.time() < end:
+            time.sleep(0.15)
+            s = p.snap(tag)
+            seen = identity_of(model_nodes(s.text), t) if s.nodes >= 20 else seen
+        if seen and seen != expect_body:
+            raise ProbeError(f"点完没到目标页：期望「{expect_body}」实际「{seen}」")
+    return True
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--target", default="", help="目标档案名（targets/<name>.json），如 cad")
+    ap.add_argument("--app", default="", help="覆盖档案里的启动目标：notepad / paint / path:<绝对路径>.exe")
+    ap.add_argument("--depth", type=int, default=0, help="覆盖档案里的控件树深度")
+    ap.add_argument("--out", required=True, help="资产输出目录")
+    ap.add_argument("--max-sub", type=int, default=2, help="每个标签页最多采几个功能区下拉；0=全部")
+    ap.add_argument("--max-tips", type=int, default=0,
+                    help="每页最多悬停几个图标按钮取提示文字；0=全部（默认），负数=不取")
+    a = ap.parse_args()
+
+    if not a.target:
+        raise SystemExit("必须给 --target（先写 targets/<name>.json，工具链不认识具体产品）")
+    t = load_target(a.target)
+    if a.app:
+        t.app = a.app
+        t.exe_name = Path(a.app.removeprefix("path:")).name if a.app.startswith("path:") else f"{a.app}.exe"
+    if a.depth:
+        t.depth = a.depth
+    t.apply_env()
+    t.env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = t.env.get(
+        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--force-renderer-accessibility")
+
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    rows: list[dict] = []
+    sigs: dict[str, str] = {}
+    # 覆盖度账本：发现多少 ≠ 查了多少 ≠ 存下多少。只报最后一个数，就会把
+    # "-MaxSub 2 只采了两个下拉"读成"这页只有两个下拉"。
+    cover = {"tabs": [0, 0], "ribbon_subs": [0, 0], "status_subs": [0, 0], "panels": [0, 0]}
+    # 点了没反应的入口：是事实，不是页面。和"没采到"必须分开记——
+    # 前者说明控件本身不弹层，后者说明我们没去看。混成一个数就会互相掩盖。
+    unopened: list[tuple[str, str]] = []
+    p = Probe(t.app, workdir=out, depth=t.depth)
+    try:
+        p.launch()
+        print(f"launch pid={p.pid} target={t.name} depth={t.depth}")
+
+        base = p.wait_nodes(t.min_nodes, timeout=24.0, tag="00_root")
+        if base.nodes < t.min_nodes:
+            # 树没长起来 ≠ 产品没有导航。这两种情况的处置完全不同：
+            # 前者要等更久 / 查 WebView2 无障碍开关 / 把窗口抬到前台；
+            # 后者才要去改档案里的 nav 规则。报告必须能分开，人去修的东西才不一样。
+            print(f"PAGES_REFUSED reason=tree-too-small nodes={base.nodes} "
+                  f"need={t.min_nodes} depth={t.depth} target={t.name}")
+            return 2
+        record(p, t, "00_root", 0, "根页面", "", "", sigs, rows, base)
+        # 图标按钮补名：只在"这一页刚记完"时做，做完鼠标已回画布，不影响后面的点击。
+        tips_of = {"00_root": collect_tips(p, t, base, model_nodes(base.text), a.max_tips)}
+        if tips_of["00_root"]["got"] or tips_of["00_root"]["none"]:
+            print(f"  tips 00_root got={len(tips_of['00_root']['got'])} "
+                  f"none={len(tips_of['00_root']['none'])} "
+                  f"cands={tips_of['00_root']['candidates']}")
+        tabs, ribbon_subs, status_subs, panels = nav_candidates(model_nodes(base.text), t)
+        if not (tabs or ribbon_subs or status_subs or panels):
+            # 树是完整的，但导航规则一条都没命中：不落一张"只有根页"的假完整资产，直接拒绝。
+            print(f"PAGES_REFUSED reason=no-nav-candidates nodes={base.nodes} "
+                  f"depth={t.depth} target={t.name}")
+            return 2
+        cover["tabs"][0] = len(tabs)
+        cover["status_subs"][0] = len(status_subs)
+        cover["panels"][0] = len(panels)
+
+        first_tab = ""
+        home_body = rows[0]["body"]
+        floor = t.min_nodes
+        for i, tab in enumerate(tabs, 1):
+            tag = f"{i:02d}_{slugify(tab['auto'] or tab['name'], 'tab' + str(i))}"
+            first_tab = first_tab or tab["auto"]
+            click_node(p, t, base, tab, expect_body=tab["name"], tag=tag + "_nav")
+            page_snap = wait_until(
+                p, tag,
+                lambda s, want=tab["name"]: s.nodes >= floor
+                and identity_of(model_nodes(s.text), t) in ("", want),
+                timeout=3.0)
+            page = record(p, t, tag, i, tab["name"], tab["auto"] or tab["class"], "", sigs, rows,
+                          snap=page_snap, entry_cls=tab["class"])
+            cover["tabs"][1] += 1
+            # 该标签页自己的功能区下拉：点开 → 采 → 再点一次收回
+            page_nodes = model_nodes(Path(page["model"]).read_text(encoding="utf-8"))
+            tips_of[tag] = collect_tips(p, t, page["_snap"], page_nodes, a.max_tips)
+            if tips_of[tag]["candidates"]:
+                print(f"  tips {tag} got={len(tips_of[tag]['got'])} "
+                      f"none={len(tips_of[tag]['none'])} cands={tips_of[tag]['candidates']}")
+            _, subs_here, _, _ = nav_candidates(page_nodes, t)
+            limit = len(subs_here) if a.max_sub == 0 else a.max_sub
+            cover["ribbon_subs"][0] += len(subs_here)
+            page_sig = page["signature"]
+            for j, sub in enumerate(subs_here[:limit], 1):
+                sub_tag = f"{tag}_s{j}"
+                opened = click_node(p, t, page["_snap"], sub, strict=False)
+                if not opened:
+                    # 点了没反应：记下来（这是事实），但不当作一页存，也不再去点它收弹层
+                    unopened.append(("ribbon_subs", f"{tab['name']} / {sub['name']}"))
+                    p.press_escape(1)
+                    continue
+                sub_snap = wait_until(
+                    p, sub_tag,
+                    lambda s: s.nodes >= 40 and signature(s.text) != page_sig)
+                record(p, t, sub_tag, i, f"{tab['name']} / {sub['name']}",
+                       sub["auto"] or sub["class"], tag, sigs, rows, snap=sub_snap,
+                       entry_cls=sub["class"])
+                cover["ribbon_subs"][1] += 1
+                # 收弹层用 ESC：浮层会把箭头节点替换掉，再点同一个控件不一定收得回（点它反而又开一次）
+                p.press_escape(1)
+                wait_until(p, tag + "_close", lambda s: signature(s.text) == page_sig, timeout=2.0)
+
+        # 状态栏/顶栏面板是全局的（每页都在），所以先回到首页再采，
+        # 否则这些页的 body 会被最后一个标签页（输出）的身份占住。
+        if first_tab:
+            p.click_at(base, auto=first_tab)
+            base = wait_until(p, "back_home",
+                              lambda s: identity_of(model_nodes(s.text), t) in ("", home_body))
+
+        # 状态栏下拉每页都有：只在根页收一次，避免同一批菜单反复占位
+        base_sig = signature(base.text)
+        limit = len(status_subs) if a.max_sub == 0 else a.max_sub
+        for j, sub in enumerate(status_subs[:limit], 1):
+            tag = f"s{j:02d}_{slugify(sub['name'], 'status' + str(j))}"
+            if not click_node(p, t, base, sub, strict=False):
+                unopened.append(("status_subs", f"状态栏 / {sub['name']}"))
+                p.press_escape(1)
+                continue
+            sub_snap = wait_until(p, tag,
+                                  lambda s: s.nodes >= 40 and signature(s.text) != base_sig)
+            record(p, t, tag, 0, f"状态栏 / {sub['name']}", sub["auto"] or sub["class"], "00_root",
+                   sigs, rows, snap=sub_snap, entry_cls=sub["class"])
+            cover["status_subs"][1] += 1
+            tips_of[tag] = collect_tips(p, t, sub_snap, model_nodes(sub_snap.text), a.max_tips)
+            p.press_escape(1)
+            wait_until(p, tag + "_close", lambda s: signature(s.text) == base_sig, timeout=2.0)
+
+        # 顶栏面板（应用菜单 / 搜索命令）
+        base_idx = len(tabs) + 1
+        for j, panel in enumerate(panels, 1):
+            tag = f"{base_idx + j:02d}_{slugify(panel['class'] or panel['name'], 'panel' + str(j))}"
+            if not click_node(p, t, base, panel, strict=False):
+                unopened.append(("panels", f"顶栏 / {panel['name']}"))
+                p.press_escape(1)
+                continue
+            panel_snap = wait_until(p, tag,
+                                    lambda s: s.nodes >= 40 and signature(s.text) != base_sig)
+            record(p, t, tag, base_idx + j, panel["name"], panel["auto"] or panel["class"], "",
+                   sigs, rows, snap=panel_snap, entry_cls=panel["class"])
+            cover["panels"][1] += 1
+            tips_of[tag] = collect_tips(p, t, panel_snap, model_nodes(panel_snap.text), a.max_tips)
+            p.press_escape(2)  # 弹层用 ESC 收：打开时那个按钮的节点可能被菜单内容替换
+            wait_until(p, tag + "_close", lambda s: signature(s.text) == base_sig, timeout=2.0)
+
+        if first_tab:
+            p.click_at(base, auto=first_tab)  # 回首页留给人工核对（已是首页时不会二次切换）
+            wait_until(p, "final_home", lambda s: identity_of(model_nodes(s.text), t) in ("", home_body))
+
+        # 账要平：found = captured + unopened + skipped。
+        # unopened 是控件本身不弹层（事实），skipped 是我们没去看（预算），两者不能混。
+        shut: dict[str, int] = {}
+        for kinds, _label in unopened:
+            shut[kinds] = shut.get(kinds, 0) + 1
+        skipped = {}
+        for k, (found, got) in cover.items():
+            rest = found - got - shut.get(k, 0)
+            if rest > 0:
+                skipped[k] = rest
+        partial = bool(skipped)
+        index = {
+            "target": t.name, "app": t.app, "depth": t.depth, "env": t.env, "pid": p.pid,
+            "identity": t.identity, "deny": t.nav.deny,
+            "nav": {"panels": t.nav.panels, "sub_suffix": t.nav.sub_suffix,
+                                            "ribbon_prefix": t.nav.ribbon_prefix,
+                                            "status_prefix": t.nav.status_prefix,
+                                            "panel_title": t.nav.panel_title},
+            # 三个数分开记：发现的、查过的、没查的。partial=true 时下游必须说"没覆盖"，
+            # 不许把"没查"说成"没有"。
+            "coverage": {k: {"found": v[0], "captured": v[1], "unopened": shut.get(k, 0)}
+                         for k, v in cover.items()},
+            "partial": partial, "skipped": skipped,
+            "unopened": [f"{k}: {label}" for k, label in unopened],
+            # 图标按钮的提示文字按页存：页面资产里"这个按钮是什么"从此有出处，
+            # 不是靠人猜图标形状。none 表示悬停了但确实不弹气泡（事实，不是漏采）。
+            "tips": tips_of,
+            "pages": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows],
+        }
+        (out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        def cov(name: str) -> str:
+            found, got = cover[name]
+            return f"{got}/{found}"
+
+        md = [f"# {t.name} 页面目录（自动采集）", "",
+              f"- 启动目标：`{t.app}`", f"- 控件树深度：{t.depth}",
+              f"- 采集页面：{len(rows)}（去重后 {len(sigs)} 种结构）",
+              f"- 覆盖：标签页 {cov('tabs')}、功能区下拉 {cov('ribbon_subs')}、"
+              f"状态栏下拉 {cov('status_subs')}、顶栏面板 {cov('panels')}"
+              + ("（**未采全**：" + "、".join(f"{k} 少 {v}" for k, v in skipped.items())
+                 + " 未采集，属未验证覆盖，不等于不存在）" if partial else "（已采全）"), "",
+              ("- 点了没反应的入口：" + "、".join(f"`{label}`" for _k, label in unopened)
+               + "（点击后结构无变化，未当作页面存储）") if unopened else "- 点了没反应的入口：无",
+              "",
+              "| # | 页面 | 入口控件 | 节点 | 功能区 | 截图校验 | 截图 | 结构签名 |",
+              "|---|---|---|---|---|---|---|---|"]
+        for r in rows:
+            png = Path(r["png"]).name
+            md.append(f"| {r['idx']} | {r['name']} | `{r['nav_auto'] or '-'}` | {r['nodes']} | "
+                      f"{r['body'] or '-'} | {r['verdict']} | ![{png}]({png}) | `{r['signature']}`"
+                      f"{'' if not r['dedup'] else ' (同 ' + r['dedup'] + ')'} |")
+        md += ["", "## 图标按钮的提示文字（悬停取得）", ""]
+        got_all = [(slug, it) for slug, blk in tips_of.items() for it in blk.get("got", [])]
+        none_all = [(slug, it) for slug, blk in tips_of.items() for it in blk.get("none", [])]
+        if not got_all and not none_all:
+            md.append("- 本产品没有\"只画图标\"的按钮候选（或本次 `--max-tips 0`）。")
+        else:
+            md.append(f"- 取到提示 {len(got_all)} 个，悬停后无气泡 {len(none_all)} 个。"
+                      "提示文字是按钮的真实内容（命令名 + 快捷键），不是从图标猜的。")
+            md.append("")
+            md.append("| 页面 | 按钮 | 类名 | 提示 | 命令 |")
+            md.append("|---|---|---|---|---|")
+            for slug, it in got_all:
+                md.append(f"| {slug} | {it['name'] or '(无名字)'} | `{it['cls']}` | {it['tip']} | `{it['cmd'] or '-'}` |")
+            for slug, it in none_all:
+                md.append(f"| {slug} | {it['name'] or '(无名字)'} | `{it['cls']}` | — 悬停无气泡 | - |")
+
+        md += ["", "## 说明", "",
+               "- 页面来源是导航控件（TabItem / 功能区 `*-arrow` 与面板标题 / 状态栏 `sb-arrow` / 顶栏面板），不是人工列举。",
+               "- 产品差异（exe、深度、环境变量、导航类名、页面身份列）都在 `targets/<name>.json`，本工具不认识具体产品。",
+               "- 结构签名相同即视为同一页面；签名里不看坐标。",
+               "- 危险入口（档案 deny + 关闭/保存/打开/新建/打印/导出/登录）不参与采集。", ""]
+        (out / "pages.md").write_text("\n".join(md), encoding="utf-8")
+        print(f"PAGES_OK pages={len(rows)} uniq={len(sigs)} partial={str(partial).lower()} "
+              f"subs={cover['ribbon_subs'][1]}/{cover['ribbon_subs'][0]} "
+              f"tips={sum(len(b.get('got', [])) for b in tips_of.values())} out={out}")
+        return 0
+    finally:
+        try:
+            print(f"close killed={p.close()}")
+        except Exception as e:  # noqa: BLE001
+            print(f"WARN close: {e}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+
+
+

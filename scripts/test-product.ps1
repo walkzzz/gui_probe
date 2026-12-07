@@ -1,0 +1,173 @@
+# 单产品回归：采集 → 测试点 → 套件 → 收尾（模板，不认识具体产品）
+#
+# 产品差异全在 targets/<Target>.json：
+#   app / depth / env / identity（"这页是谁"）/ nav（标签页类型、功能区/状态栏类名前缀、顶栏面板）/ deny
+#
+# Usage:
+#   scripts/test-product.ps1 -Target cad                   # 全链路（含采页面，约 15 分钟）
+#   scripts/test-product.ps1 -Target cad -SkipCapture      # 只跑套件（页面资产已存在）
+#   scripts/test-product.ps1 -Target cad -Exe "path:D:\App\other.exe"   # 临时换 exe（不进档案）
+#   scripts/test-product.ps1 -List                         # 有哪些目标档案
+#
+# 归属规矩（别改宽）：
+#   - 开跑前已有同名实例 → 默认拒绝（PRODUCT_REFUSED），不替用户杀进程；-KillForeign 才替它关。
+#   - 跑完只允许"本次开的那份"存在过；残留 = 红，失败路径也会清。收不掉的会报 pid。
+#
+# 末行固定：PRODUCT_PASS target=cad passed=18 pages=13 points=18 leftover=0
+# 产物：draft/integrations/<t>/pages（资产）、docs/plans/<t>-pages.md（测试点）、
+#       integrations/products/<t>/test_<t>_pages.py（套件）、draft/reports/<t>-*.xml/html
+
+param(
+  [string]$Target = "cad",
+  [string]$Exe = "",
+  [switch]$SkipCapture,
+  [switch]$List,
+  [switch]$KillForeign,
+  [int]$MaxSub = 2
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+$python = "C:\Users\Administrator\AppData\Local\Doubao\User Data\sandbox_runtime\bases\fa694f517e5995233c80a9a8db5212c2\python\python.exe"
+if (-not (Test-Path $python)) { Write-Output "PRODUCT_FAIL target=$Target python missing"; exit 1 }
+
+if ($List) {
+  Get-ChildItem "$root\targets\*.json" | ForEach-Object { $_.BaseName }
+  exit 0
+}
+
+$profilePath = "$root\targets\$Target.json"
+if (-not (Test-Path $profilePath)) {
+  Write-Output "PRODUCT_FAIL target=$Target profile missing $profilePath"
+  exit 1
+}
+$profile = Get-Content $profilePath -Raw | ConvertFrom-Json
+$exeName = if ($profile.exe_name) { $profile.exe_name } else { [IO.Path]::GetFileName(($profile.app -replace "^path:", "")) }
+$appArg = if ($Exe) { $Exe } else { $profile.app }
+if ($Exe -and $Exe.StartsWith("path:")) { $exeName = [IO.Path]::GetFileName($Exe.Substring(5)) }
+
+$env:PYTHONPATH = "$root\integrations"
+$pagesDir = "$root\draft\integrations\$Target\pages"
+$planMd = "$root\docs\plans\$Target-pages.md"
+$suiteDir = "$root\integrations\products\$Target"
+$suite = "$suiteDir\test_${Target}_pages.py"
+$reportDir = "$root\draft\reports"
+New-Item -ItemType Directory -Force -Path $reportDir, $suiteDir | Out-Null
+
+# 0) 归属检查：正在跑的同名实例可能是用户自己开着的。杀掉它 = 丢未保存内容，
+#    而且 launch 会把"新窗口"交给它（单实例应用），基线从第一步就是错的。
+$exeStem = [IO.Path]::GetFileNameWithoutExtension($exeName)
+$baseline = @(Get-Process -Name $exeStem -ErrorAction SilentlyContinue)
+if ($baseline.Count -gt 0) {
+  if ($KillForeign) {
+    $baseline | Stop-Process -Force
+    Start-Sleep -Milliseconds 500
+    Write-Output ("  cleared foreign instances pid={0}" -f (($baseline | ForEach-Object { $_.Id }) -join ","))
+    $baseline = @()
+  } else {
+    Write-Output ("PRODUCT_REFUSED target={0} reason=instance-running pids={1}" -f $Target, (($baseline | ForEach-Object { "$($_.Id)" }) -join ","))
+    Write-Output "  已有一个 $exeName 在运行。先关掉它再重跑；或加 -KillForeign 让本次替你关（未保存内容会丢）。"
+    exit 2
+  }
+}
+$baselineIds = @($baseline | ForEach-Object { $_.Id })
+
+# 失败也要收尾：本次开出来的实例不许留给下一个人（用户硬要求，门禁按它判）
+function Clear-Ours {
+  $ours = @(Get-Process -Name $exeStem -ErrorAction SilentlyContinue | Where-Object { $baselineIds -notcontains $_.Id })
+  if ($ours.Count -gt 0) {
+    $ours | Stop-Process -Force
+    Start-Sleep -Milliseconds 500
+    Write-Output ("  cleaned leftovers pid={0}" -f (($ours | ForEach-Object { $_.Id }) -join ","))
+  }
+  $webviews = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine -like "*--webview-exe-name=$exeName*" })
+  foreach ($w in $webviews) { Stop-Process -Id $w.ProcessId -Force -ErrorAction SilentlyContinue }
+  return $ours.Count
+}
+
+$pages = 0
+$points = 0
+$passed = 0
+
+# 度量：分层比例 / 通过率 / 缺陷台账 / 趋势。放进 finally 是故意的——
+# 失败那一轮才最需要记账（新缺陷、复发），只在成功路径上算等于把最该看的样本丢了。
+# 只喂本轮报告：目录里还躺着上一轮的 xml，扫目录会把两次运行混成一个通过率。
+function Report-Quality {
+  if (-not (Test-Path $junit)) { return }
+  $qOut = (& $python "$root\tools\quality.py" --junit $junit --assets $pagesDir --leftover 0 2>&1 | Out-String)
+  foreach ($ln in ($qOut.Trim() -split "`n")) {
+    if ($ln -match "^(QUALITY|QUALITY_)") { Write-Output ("  " + $ln.Trim()) }
+  }
+}
+
+try {
+  if (-not $SkipCapture) {
+    # 资产目录先清空：上一轮残留的 png/txt 会混进这一轮的页面矩阵（旧状态栏截图曾这样混进来）
+    if (Test-Path $pagesDir) { Remove-Item -LiteralPath $pagesDir -Recurse -Force }
+    # 1) 采页面（含子面板）：pages.py 自己 launch / close，异常也走 finally 收尾
+    $capOut = (& $python "$root\tools\pages.py" --target $Target --app $appArg --out $pagesDir --max-sub $MaxSub 2>&1 | Out-String)
+    if ($capOut -match "PAGES_REFUSED reason=(\S+)") {
+      # 一个导航入口都没找到：这不是"产品只有一个页面"，是我们没看懂它的树。
+      # 拒绝并报出看到的节点数，让人去调 depth / nav 规则，而不是产出一份假完整的资产。
+      Write-Output ("PRODUCT_REFUSED reason={0} target={1}" -f $Matches[1], $Target)
+      Write-Output $capOut
+      exit 2
+    }
+    if ($capOut -notmatch "PAGES_OK pages=(\d+) uniq=(\d+)") {
+      Write-Output "PRODUCT_FAIL target=$Target capture"; Write-Output $capOut; exit 1
+    }
+    $pages = [int]$Matches[1]
+    Write-Output ("  capture pages={0} uniq={1}" -f $pages, $Matches[2])
+    if ($capOut -match "partial=true") {
+      # 采不全不算失败（-MaxSub 是投递预算，不是准入条件），但必须留痕
+      Write-Output "  capture partial=true（有导航分支未采集，测试点文档已标注覆盖边界）"
+    }
+    if ($capOut -notmatch "close killed=(\d+)") {
+      Write-Output "PRODUCT_FAIL target=$Target capture did not close SUT"; Write-Output $capOut; exit 1
+    }
+  }
+  if (-not (Test-Path "$pagesDir\index.json")) { Write-Output "PRODUCT_FAIL target=$Target no page assets"; exit 1 }
+  $pages = [int](@((Get-Content "$pagesDir\index.json" -Raw | ConvertFrom-Json).pages).Count)
+  Write-Output ("  assets pages={0}" -f $pages)
+
+  # 2) 控件树 + 截图 → 测试点文档 + pytest 套件（生成器是通用模板）
+  $genOut = (& $python "$root\tools\testpoints.py" --pages $pagesDir --app $Target `
+      --out-md $planMd --emit-pytest $suite 2>&1 | Out-String)
+  if ($genOut -notmatch "POINTS app=$Target pages=(\d+) points=(\d+)") {
+    Write-Output "PRODUCT_FAIL target=$Target testpoints"; Write-Output $genOut; exit 1
+  }
+  $points = [int]$Matches[2]
+  Write-Output ("  points={0} plan={1}" -f $points, (Split-Path -Leaf $planMd))
+
+  # 3) 跑套件：模块级实例，跑完 close；带 JUnit + HTML 报告，门禁能直接读
+  $junit = "$reportDir\$Target-product.xml"
+  $html = "$reportDir\$Target-product.html"
+  $pyOut = (& $python -m pytest $suite -q -p no:cacheprovider `
+      --junitxml $junit --html $html --self-contained-html 2>&1 | Out-String)
+  $lastLines = (($pyOut.Trim() -split "`n" | Select-Object -Last 2) -join " / ")
+  Write-Output ("  " + $lastLines)
+  if ($pyOut -notmatch "(\d+) passed") { Write-Output "PRODUCT_FAIL target=$Target pytest"; Write-Output $pyOut; exit 1 }
+  if ($pyOut -match "(\d+) failed") { Write-Output "PRODUCT_FAIL target=$Target pytest"; Write-Output $pyOut; exit 1 }
+  $passed = [int]$Matches[1]
+
+  # 4) 收尾硬判据：本次实例进程 0；WebView2 里也不许留 "--webview-exe-name=<SUT>" 的子进程
+  Start-Sleep -Milliseconds 800
+  $left = @(Get-Process -Name $exeStem -ErrorAction SilentlyContinue | Where-Object { $baselineIds -notcontains $_.Id })
+  $webviews = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine -like "*--webview-exe-name=$exeName*" })
+  if ($left.Count -gt 0 -or $webviews.Count -gt 0) {
+    $names = (@($left | ForEach-Object { "$($_.ProcessName)#$($_.Id)" }) + @($webviews | ForEach-Object { "webview#$($_.ProcessId)" })) -join ","
+    Write-Output ("PRODUCT_FAIL target=$Target leftover {0}" -f $names)
+    exit 1
+  }
+
+  Write-Output ("PRODUCT_PASS target={0} passed={1} pages={2} points={3} leftover=0" -f $Target, $passed, $pages, $points)
+  exit 0
+}
+finally {
+  Clear-Ours | Out-Null
+  Report-Quality
+}

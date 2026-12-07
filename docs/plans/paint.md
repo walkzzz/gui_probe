@@ -70,7 +70,7 @@
 | P1 | e35 click | click | diff.added+removed+changed>=1 | name=放大 (high) |
 | P1 | e38 click | click | diff.added+removed+changed>=1 | name=系统 (medium) |
 | P1 | e39 click | click | diff.added+removed+changed>=1 | name=最小化 (high) |
-| P1 | e40 click | click | diff.added+removed+changed>=1 | name=还原 (medium) |
+| P1 | e40 click | click | diff.added+removed+changed>=1 | name=还原 (high) |
 | P1 | e41 click | click | diff.added+removed+changed>=1 | name=关闭 (high) |
 | P1 | e5 click | click | diff.added+removed+changed>=1 | name=文件 (high) |
 | P1 | e6 click | click | diff.added+removed+changed>=1 | name=编辑 (high) |

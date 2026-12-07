@@ -32,6 +32,11 @@ import time
 
 from PIL import Image, ImageDraw, ImageGrab
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from tap import bring_to_front  # noqa: E402  前台窗口只有一份实现（前台锁 / AttachThreadInput 都在那里）
+
+user32 = ctypes.windll.user32
+
 
 @dataclass
 class Node:
@@ -80,13 +85,34 @@ def load_roles(model_path: Path) -> dict[str, str]:
     return roles
 
 
+def _enable_dpi_awareness() -> None:
+    """必须最先执行：否则 UIA（物理像素）与 GDI 截图（逻辑像素）相差缩放比。"""
+    try:
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # PER_MONITOR_AWARE_V2
+    except Exception:
+        try:
+            ctypes.windll.shlwapi.SetProcessDpiAwareness(2)
+        except Exception:
+            ctypes.windll.user32.SetProcessDPIAware()
+
+
+_enable_dpi_awareness()
+
+user32 = ctypes.windll.user32
+
+# 这些控件类型的"纯色"是设计上的正常渲染（文字直接画在底色上，没有边框），
+# 不参与 flat 判定，否则每轮都会把菜单项报成伪节点。
+FLAT_BY_DESIGN = frozenset(
+    {"MenuItem", "MenuBar", "Tab", "TabItem", "Text", "Header", "TitleBar", "ListItem", "ListItem"}
+)
+
+
 def find_window(pid: int, frame: tuple[int, int, int, int]) -> int:
     """找目标窗口：优先同 pid，找不到再按"矩形最接近 UIA 根框"兜底。
 
     记事本是转发壳：launch 返回的 pid 与真正持有窗口的进程不是同一个，
     所以不能只按 pid 找，否则截图会对不上控件树。
     """
-    user32 = ctypes.windll.user32
     found: list[tuple[int, int, int]] = []  # (score, area, hwnd)
 
     @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
@@ -120,17 +146,9 @@ def window_rect(hwnd: int) -> tuple[int, int, int, int]:
     return (r.left, r.top, r.right, r.bottom)
 
 
-def bring_to_front(hwnd: int) -> None:
-    """截图前把目标窗口抬到前面：否则截到的是压在上面的终端/客户端。
+from tap import bring_to_front  # noqa: E402  前台窗口只有一份实现（前台锁/AttachThreadInput 都在那里）
 
-    只靠 SetForegroundWindow 会被前台锁静默拒绝，所以先临时置顶，
-    截完再取消置顶（drop_topmost），保证截图里只有 SUT 自己。
-    """
-    user32 = ctypes.windll.user32
-    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-    user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002)  # HWND_TOPMOST
-    user32.SetForegroundWindow(hwnd)
-    time.sleep(0.45)
+user32 = ctypes.windll.user32
 
 
 def drop_topmost(hwnd: int) -> None:
@@ -176,8 +194,10 @@ def main() -> int:
     roles = load_roles(model_path)
 
     # 截取范围以 UIA 根节点 bounds 为准（控件树与它同一坐标系），
-    # 先用 Win32 确认窗口位置与它一致，再把窗口抬到前台避免截到别的应用。
+    # 但窗口可能在上一次快照之后被系统挪动过：以 Win32 实测矩形为准，
+    # 并把节点框按两者的偏移平移，否则整窗采样全落在桌面背景上（全纯色误判）。
     frame = root_box
+    shift = (0, 0)
     if args.pid:
         hwnd = find_window(args.pid, frame)
         if not hwnd:
@@ -188,42 +208,63 @@ def main() -> int:
         rect = window_rect(hwnd)
         if max(abs(rect[i] - frame[i]) for i in range(4)) > 8:
             print(f"frame_mismatch uia={frame} win32={rect}")
+            shift = (frame[0] - rect[0], frame[1] - rect[1])
+            frame = rect
 
-    img = grab(frame)
-    img.save(args.out)
-    if args.overlay:
-        overlay = img.copy()
-        draw = ImageDraw.Draw(overlay)
-
-    w, h = img.width, img.height
+    w, h = frame[2] - frame[0], frame[3] - frame[1]
     ox, oy = frame[0], frame[1]
 
-    checked = 0
-    flat: list[str] = []
-    out_of_window = 0
-    for n in nodes:
-        role = roles.get(n.id, "")
-        l, t, r, b = n.box
-        rel = clip((l - ox, t - oy, r - ox, b - oy), w, h)
-        inside = l >= ox - 1 and t >= oy - 1 and r <= ox + w + 1 and b <= oy + h + 1
-        if not inside and (r - l) > 2 and (b - t) > 2:
-            out_of_window += 1
-        # 只对"可点"节点做纯色检查：编辑区（Document）在空文档时本来就是一片白，
-        # 把它算成"视觉缺失"会误报。
-        if role == "click":
-            checked += 1
-            ratio = flat_ratio(img, rel)
-            if ratio is not None and ratio >= args.flat_max:
-                flat.append(f"{n.id}:{n.name or n.control_type}")
-        if args.overlay and rel[2] > rel[0] and rel[3] > rel[1]:
-            color = {"click": (220, 60, 60), "edit": (40, 140, 220), "text": (120, 120, 120)}.get(role, (80, 200, 120))
-            draw.rectangle((rel[0], rel[1], rel[2] - 1, rel[3] - 1), outline=color, width=1)
-    if args.overlay:
+    def evaluate(image: Image.Image) -> tuple[int, list[str], int, Image.Image | None]:
+        checked_n = 0
+        flat_n: list[str] = []
+        outside = 0
+        ov = image.copy() if args.overlay else None
+        if ov is not None:
+            dr = ImageDraw.Draw(ov)
+        for n in nodes:
+            role = roles.get(n.id, "")
+            l, t, r, b = n.box
+            l, t, r, b = l + shift[0], t + shift[1], r + shift[0], b + shift[1]
+            rel = clip((l - ox, t - oy, r - ox, b - oy), image.width, image.height)
+            inside = l >= ox - 1 and t >= oy - 1 and r <= ox + image.width + 1 and b <= oy + image.height + 1
+            if not inside and (r - l) > 2 and (b - t) > 2:
+                outside += 1
+            # 只对"可点"节点做纯色检查：编辑区（Document）在空文档时本来就是一片白；
+            # 菜单项/标签页/静态文本天生就是"底色上的文字"，没有边框——两者都会误报。
+            if role == "click" and n.control_type not in FLAT_BY_DESIGN:
+                checked_n += 1
+                ratio = flat_ratio(image, rel)
+                if ratio is not None and ratio >= args.flat_max:
+                    flat_n.append(f"{n.id}:{n.name or n.control_type}")
+            if ov is not None and rel[2] > rel[0] and rel[3] > rel[1]:
+                color = {"click": (220, 60, 60), "edit": (40, 140, 220), "text": (120, 120, 120)}.get(role, (80, 200, 120))
+                dr.rectangle((rel[0], rel[1], rel[2] - 1, rel[3] - 1), outline=color, width=1)
+        return checked_n, flat_n, outside, ov
+
+    # 判据：有节点落在截图外 → 不可信；纯色可点节点占比过高 → 疑似"树里有、屏幕没有"。
+    # 桌面 UI 里"关闭标签页/Copilot/设置"这类纯文字按钮本来就没有边框，允许 40%（至少 3 个）。
+    # "全部可点节点都纯色"通常不是控件的问题，而是这一帧截到了别的窗口——重截一次再判。
+    img = grab(frame)
+    res = evaluate(img)
+    for _ in range(2):
+        checked, flat, outside, _ov = res
+        if outside == 0 and checked > 0 and len(flat) < checked:
+            break
+        if args.pid and hwnd:
+            bring_to_front(hwnd)
+        time.sleep(0.3)
+        img = grab(frame)
+        res = evaluate(img)
+
+    img.save(args.out)
+    checked, flat, out_of_window, overlay = res
+    if overlay is not None:
         overlay.save(args.overlay)
     if args.pid and hwnd:
         drop_topmost(hwnd)
 
-    verdict = "OK" if out_of_window == 0 and len(flat) <= max(2, checked * 0.1) else "SUSPECT"
+    flat_budget = max(3, round(checked * 0.4))
+    verdict = "OK" if out_of_window == 0 and len(flat) <= flat_budget else "SUSPECT"
     print(f"shot {args.out} size={w}x{h} frame={frame}")
     print(f"nodes={len(nodes)} in_window={len(nodes) - out_of_window} interactive={checked} flat={len(flat)}")
     if flat:

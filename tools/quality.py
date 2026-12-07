@@ -1,0 +1,266 @@
+"""跑完之后算账：分层比例、通过率、缺陷台账、趋势。
+
+这个工具只读已经产生的 JUnit/资产，不改任何测试行为，跑一次几百毫秒。
+它回答三个问题，正好对应"度量"和"缺陷闭环"两件事：
+
+1. 这次跑的各层比例对不对（金字塔是不是倒的）。
+2. 这次失败的是新缺陷、老缺陷复发，还是老缺陷已修。
+3. 跟上一轮比，通过率 / 时长 / 覆盖 / 残留 往哪走了。
+
+末行固定：QUALITY tests=N pass=N fail=N layers=... defects_new=N defects_open=N
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+# 分层：按"跑一次要多久、要不要真窗口"分，不按目录好看分。
+LAYERS = {
+    "contract": "契约（纯函数，秒级，无窗口）",
+    "generated": "生成物（真实例，分钟级）",
+    "product": "产品页（真实例，分钟级）",
+    "other": "其它",
+}
+
+
+def layer_of(classname: str) -> str:
+    c = (classname or "").replace("/", ".")
+    if "integrations.pytest" in c:
+        return "contract"
+    if "integrations.generated" in c:
+        return "generated"
+    if "integrations.products" in c:
+        return "product"
+    return "other"
+
+
+_NORM = [
+    (re.compile(r"0x[0-9a-fA-F]+"), "0x#"),      # 句柄/地址
+    # 所有数字（含小数）。必须放在空白归一之前，也必须连单个数字一起吞：
+    # 只写 \b\d{2,}\b 时 `3.4s` 里的 3 和 4 都是单字符、都不匹配，
+    # 于是"耗时 3.4s"和"耗时 2.9s"成了两个缺陷——正是这条规则要防的事。
+    (re.compile(r"\d+(?:\.\d+)?"), "#"),
+    (re.compile(r"\s+"), " "),
+]
+
+
+def norm_msg(text: str, limit: int = 200) -> str:
+    """把一条失败信息压成"同因同形"的指纹底稿。
+
+    不这么做，同一个缺陷每轮的 pid / 花了几秒 / 有几个节点都不一样，
+    台账里就会变成一堆只出现一次的"新缺陷"，趋势完全看不出东西。
+    """
+    t = (text or "").strip().splitlines()
+    head = t[0] if t else ""
+    for rx, rep in _NORM:
+        head = rx.sub(rep, head)
+    return head.strip()[:limit]
+
+
+def fingerprint(classname: str, name: str, message: str) -> str:
+    raw = f"{classname}::{name}::{norm_msg(message)}"
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def parse_junit(path: Path) -> list[dict]:
+    """读一个 JUnit XML，返回每个用例的 (层, 名, 结果, 耗时, 失败信息)。"""
+    out: list[dict] = []
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as e:
+        print(f"QUALITY_WARN unreadable {path.name}: {e}", file=sys.stderr)
+        return out
+    for case in root.iter("testcase"):
+        fail = case.find("failure")
+        if fail is None:
+            fail = case.find("error")
+        skipped = case.find("skipped") is not None
+        out.append({
+            "suite": path.stem,
+            "layer": layer_of(case.get("classname", "")),
+            "classname": case.get("classname", ""),
+            "name": case.get("name", ""),
+            "time": float(case.get("time") or 0.0),
+            "status": "fail" if fail is not None else ("skip" if skipped else "pass"),
+            "message": (fail.get("message") or (fail.text or "")) if fail is not None else "",
+        })
+    return out
+
+
+def update_defects(cases: list[dict], ledger_path: Path, now: str) -> dict:
+    """缺陷台账：同一指纹只占一条，记首末次、次数、状态迁移。
+
+    状态机（就这三个，够用且能查）：
+      open   —— 上一轮还在失败
+      fixed  —— 曾经失败，这一轮通过了（保留记录，不删，用来算复发）
+      reopened —— fixed 之后又失败：这是最有价值的一类信号
+    """
+    ledger: dict = {"defects": {}}
+    if ledger_path.exists():
+        try:
+            ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            ledger = {"defects": {}}
+    defects: dict = ledger.setdefault("defects", {})
+    seen_fail: set[str] = set()
+    seen_pass: set[str] = set()
+
+    for c in cases:
+        fp = fingerprint(c["classname"], c["name"], c["message"])
+        if c["status"] == "fail":
+            seen_fail.add(fp)
+            d = defects.get(fp)
+            if d is None:
+                d = {
+                    "id": f"D-{len(defects) + 1:03d}",
+                    "test": f"{c['classname'].split('.')[-1]}::{c['name']}",
+                    "layer": c["layer"],
+                    "signature": norm_msg(c["message"]),
+                    "first_seen": now, "last_seen": now,
+                    "runs_failed": 0, "status": "open",
+                }
+                defects[fp] = d
+            was = d["status"]
+            d["last_seen"] = now
+            d["runs_failed"] = int(d.get("runs_failed", 0)) + 1
+            d["status"] = "reopened" if was == "fixed" else "open"
+            if was == "fixed":
+                d["reopened_at"] = now
+        elif c["status"] == "pass":
+            seen_pass.add(fp)
+
+    # 这轮通过的：只把"曾经记过这条测试"的缺陷标成 fixed，别把无关指纹误标
+    by_test: dict[str, list[str]] = {}
+    for fp, d in defects.items():
+        by_test.setdefault(d["test"], []).append(fp)
+    for c in cases:
+        if c["status"] != "pass":
+            continue
+        key = f"{c['classname'].split('.')[-1]}::{c['name']}"
+        for fp in by_test.get(key, []):
+            d = defects[fp]
+            if d["status"] in ("open", "reopened"):
+                d["status"] = "fixed"
+                d["fixed_at"] = now
+
+    ledger["defects"] = defects
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    ledger_path.write_text(json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")
+    return ledger
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--reports", default="draft/reports", help="JUnit XML 所在目录")
+    ap.add_argument("--junit", action="append", default=[],
+                    help="只统计这几个报告（可多次）。给了就不再扫目录——目录里常有上一轮的旧报告，"
+                         "混进来会让\"本轮通过率\"变成两次运行的混合物")
+    ap.add_argument("--assets", default="", help="页面资产目录（有 index.json 时读覆盖账本）")
+    ap.add_argument("--leftover", type=int, default=0, help="本次收尾残留的实例数")
+    ap.add_argument("--trend", default="draft/reports/quality-trend.jsonl")
+    ap.add_argument("--ledger", default="draft/reports/defects.json")
+    ap.add_argument("--no-append", action="store_true", help="只打印，不写趋势文件")
+    a = ap.parse_args()
+
+    reports = Path(a.reports)
+    if a.junit:
+        xmls = [p for p in (Path(x) for x in a.junit) if p.exists()]
+        missing = [x for x in a.junit if not Path(x).exists()]
+        for m in missing:
+            print(f"QUALITY_WARN missing {m}", file=sys.stderr)
+    else:
+        xmls = sorted(p for p in reports.glob("*.xml") if p.name != "coverage.xml")
+    cases: list[dict] = []
+    for p in xmls:
+        cases += parse_junit(p)
+    if not cases:
+        print(f"QUALITY_REFUSED reason=no-junit reports={reports}")
+        return 2
+
+    stat: dict[str, dict] = {k: {"n": 0, "pass": 0, "fail": 0, "skip": 0, "t": 0.0} for k in LAYERS}
+    for c in cases:
+        s = stat[c["layer"]]
+        s["n"] += 1
+        s[c["status"]] += 1
+        s["t"] += c["time"]
+
+    total = len(cases)
+    passed = sum(s["pass"] for s in stat.values())
+    failed = sum(s["fail"] for s in stat.values())
+    skipped = sum(s["skip"] for s in stat.values())
+    duration = sum(s["t"] for s in stat.values())
+
+    now = time.strftime("%Y-%m-%dT%H:%M:%S")
+    ledger = update_defects(cases, Path(a.ledger), now)
+    open_n = sum(1 for d in ledger["defects"].values() if d["status"] in ("open", "reopened"))
+    new_n = sum(1 for d in ledger["defects"].values() if d["first_seen"] == now)
+    re_n = sum(1 for d in ledger["defects"].values() if d["status"] == "reopened")
+
+    pages = points = 0
+    partial = None
+    unopened = 0
+    if a.assets:
+        idx = Path(a.assets) / "index.json"
+        if idx.exists():
+            data = json.loads(idx.read_text(encoding="utf-8"))
+            pages = len(data.get("pages") or [])
+            partial = data.get("partial")
+            unopened = len(data.get("unopened") or [])
+
+    row = {
+        "ts": now, "tests": total, "pass": passed, "fail": failed, "skip": skipped,
+        "duration_s": round(duration, 1),
+        "layers": {k: {"n": v["n"], "pass": v["pass"], "fail": v["fail"]} for k, v in stat.items()},
+        "pages": pages, "partial": partial, "unopened": unopened,
+        "leftover": a.leftover, "defects_open": open_n, "defects_new": new_n,
+        "reopened": re_n,
+        "pass_rate": round(passed / total * 100, 1) if total else 0.0,
+    }
+
+    prev = None
+    trend = Path(a.trend)
+    if trend.exists():
+        lines = [ln for ln in trend.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        if lines:
+            try:
+                prev = json.loads(lines[-1])
+            except json.JSONDecodeError:
+                prev = None
+    if not a.no_append:
+        trend.parent.mkdir(parents=True, exist_ok=True)
+        with trend.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    # 金字塔：底层应当多而快，顶层少而慢。倒过来就是"反馈慢、维护难"的前兆。
+    shape = " / ".join(f"{k}={stat[k]['n']}" for k in ("contract", "generated", "product", "other")
+                       if stat[k]["n"])
+    msg = (f"QUALITY tests={total} pass={passed} fail={failed} skip={skipped} "
+           f"rate={row['pass_rate']}% layers={shape} dur={row['duration_s']}s "
+           f"defects_new={new_n} defects_open={open_n} reopened={re_n} "
+           f"pages={pages} partial={partial} leftover={a.leftover}")
+    if prev:
+        msg += (f" delta_pass={passed - prev.get('pass', 0):+d} "
+                f"delta_dur={row['duration_s'] - prev.get('duration_s', 0.0):+.0f}s "
+                f"delta_rate={row['pass_rate'] - prev.get('pass_rate', 0.0):+.1f}pp")
+    print(msg)
+
+    # 只看"该拦"的两种：契约层不该慢，产品层不该倒挂
+    slow_contract = stat["contract"]["t"]
+    if stat["contract"]["n"] and slow_contract > 30:
+        print(f"QUALITY_NOTE contract layer took {slow_contract:.0f}s（契约要秒级，慢了就该拆）")
+    if stat["product"]["n"] and stat["contract"]["n"] > stat["product"]["n"] * 3:
+        print("QUALITY_NOTE 契约层用例数远超产品层：金字塔底部过重，产品行为可能没被真跑过")
+    if failed:
+        print(f"QUALITY_DEFECTS open={open_n}（明细见 {Path(a.ledger).name}，"
+              f"复发 {re_n} 条最该先看）")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

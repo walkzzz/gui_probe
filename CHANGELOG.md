@@ -9,6 +9,170 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.22] - 2026-12-03
+
+P13i：图标按钮的内容靠**悬停提示**取（界面上只有一个图，名字里没有内容）。
+
+### 新增
+
+- `nav.icon_only`（档案字段）：类名带这个标记的按钮在界面上只画图标，采集时逐个悬停读提示。
+- `gpkit/page.py`：`tooltips` / `tip_candidates` / `tip_text` / `command_of` —— 谁需要悬停、
+  气泡怎么认、怎么筛残影、命令名怎么从 `删除 命令：ERASE (E)` 里拆出来。
+- `gpkit/gp.py`：`hover_tip()`（先 park 到画布 → 移到目标 → 轮询到气泡）与 `_hover_xy()`；
+  进程级 DPI 感知在模块导入时设定（否则 125% 缩放下 SetCursorPos 会落到别的控件上）。
+- `tools/tap.py --hover`：只移动不按下，末行 `HOVER x=.. y=.. verdict=OK`。
+- `tools/pages.py`：每页采完补一轮悬停，结果进 `index.json` 的 `tips`（`got` / `none` 分开记），
+  `--max-tips`（默认 0 = 全部，负数 = 不取），每页报账 `candidates / got / none / skipped`。
+- 页面文档与测试点文档各多一张"图标按钮"表（按钮 / 类名 / 提示文字 / 命令）。
+- `integrations/pytest/test_tooltip_facts.py`（10 条纯函数契约）。
+
+### 修复
+
+- **图标按钮等于不存在**：CAD 有 17 个只画图标的按钮（删除/分解/偏移/图层开关/快速选择/剪贴板…），
+  `name` 只有半个名字甚至为空，测试点和断言只能绕开它们。现在悬停取内容，102 次悬停全部拿到，
+  0 个"无气泡"、0 个"跳过"。
+- **读到上一个按钮的文案**：相邻图标只差 40px，气泡刷新有延迟，直接连悬停会把"删除 命令：ERASE"
+  记到"偏移"头上（实测复现）。修法不是"取最近的"——残影可能更近（距鼠标 4px vs 42px），
+  而是判定"气泡在鼠标下方且水平居中"。判据写在 `tip_text`，契约里有这条的复现用例。
+
+P13h：补采功能区**面板标题下拉**（`绘制` / `修改`）——用户肉眼核对时指出的一整类漏采。
+
+### 新增
+
+- `targets/<t>.json` 的 `nav.panel_title`：面板标题按钮的类名前缀。这类控件的类名是"基础类 + 状态类"（`rb-panel-title has-more`），不以 `-arrow` 结尾，光看箭头规则永远看不见。
+- `NavRules.is_panel_title()`：按前缀认，后面跟什么都算。
+- `integrations/pytest/test_nav_rules.py`（5 条）：面板标题算导航而分组容器不算、名字与容器重名时仍要采到、同类同名的不拿来定位、危险名优先拦、采集顺序按位置。
+- `integrations/pytest/test_tap_locate.py`（5 条）：单维度不唯一时组合维度能点到、组合也不唯一时拒绝、`automation_id` 优先级不变、零矩形不可点。
+
+### 修复
+
+- **一整类下拉从未被采集**：`绘制`/`修改` 是功能区面板标题（点开是一列命令：射线/正多边形/圆环/修订云线；打断/在点打断/拉长/对齐/置于顶层/置于底层），采集器两条规则叠起来必漏——`is_ribbon` 要求类名以 `-arrow` 结尾；名字唯一性按**全树**数，而 `绘制` 同时还是它所属 Group 的名字，数出来是 2，被判成"不唯一"丢掉。现改为按（类名, 名字）计数，并把面板标题并入"当前标签页的子面板"一起采。
+- **共用样式类点不动**：`--class` 是精确相等，而两个面板标题的 class 完全一样、名字又与容器重名，`--class` / `--name` 各自都"不唯一"，`click_at` 三类尝试全失败、直接抛错。`tools/tap.py` 增加"类名 + 名字"组合维度（比任一单维度更严，不会把两个控件混成一个），`click_at` 按 `auto → 类名+名字 → 名字 → 类名` 顺序尝试。
+
+### 结果
+
+- 开始页功能区下拉 10 → 12（`ribbon_subs found=12 captured=12`），全量 **24 页 / 29 个测试点**，`partial=false`、`unopened=0`。
+
+P13f：按 REA 的两条"报告规矩"改采集——没找到要说、没采全也要说。
+
+### 新增
+
+- `tools/pages.py` 覆盖账本：`index.json` 增 `coverage`（标签页 / 功能区下拉 / 状态栏下拉 / 顶栏面板各自的 `found` 与 `captured`）、`partial`、`skipped`；`pages.md` 与测试点文档顶部各打一行覆盖边界。
+- `PAGES_REFUSED reason=no-nav-candidates nodes=N depth=D`（exit 2）：一条导航规则都没命中时拒绝，不再安静地只存一张根页。`test-product.ps1` 翻成 `PRODUCT_REFUSED`，`integrations-accept.ps1` 已有 `GATE_REFUSED` 通道。
+- `docs/REA-STUDY.md` 重写：按"它的规矩是什么 → 我们哪一行代码因此改了"组织，含四条已落地、三条本轮新增、明确不照抄的、还欠的。
+
+### 修复
+
+- **"没采"被读成"没有"**：`-MaxSub 2` 一直悄悄生效，文档只写"页面数 13"，读者会以为这产品的功能区下拉就两个。现在预算照旧不判失败（投递预算不是准入），但覆盖缺口必须出现在产物里。
+- **画图截图整片错位**：`tools/tap.py` 的 `bring_to_front` 无条件 `SW_RESTORE`，把最大化的画图窗口改成还原态，UIA 根框（`-8,-8,1928,1040`）与随后量到的 Win32 框（`146,160,1682,1024`）对不上，`in_window` 从 42 掉到 3、`integrations` 门禁报 `probe/screenshot disagree`。改为只在 `IsIconic` 时还原，否则 `SW_SHOW`。
+
+P13e：读过 REA（`morluto/rea`）之后，把"这个进程/这个窗口是不是我的"和"页面事实谁说了算"两件事落成代码。
+
+### 新增
+
+- `docs/REA-STUDY.md`：REA 的分层（domain → provider → application → CLI/MCP）、工具按分析者的问题分形状（inspect / search / trace / compare / workflow / capture），以及照抄的四条规约、顺带修掉的问题、明确不照抄的部分。
+- `integrations/gpkit/page.py`：页面事实的唯一 owner——`model_nodes` / `body_of` / `signature` / `unique_named` / `slugify` / `denied`。采集（`tools/pages.py`）、生成（`tools/testpoints.py`）、断言（生成套件）三处都改为 import 这里，不再各写一份解析。
+- `integrations/gpkit/gp.py`：实例归属 API——`_claim` / `own_pids` / `_owns_pid` / `foreign_pids` / `alive_count` / `foreign_count`。身份是 (pid, 创建时间)，pid 号被系统复用给别的进程时不认。
+- `integrations/pytest/test_page_facts.py`：页面事实契约 5 条（`body_of` 取档案指定的列、签名忽略坐标与文案、同名控件不进指纹、deny 是整名不是子串、slug 可做文件名）。
+- `scripts/test-product.ps1 -KillForeign`：显式开关，才允许连用户自己开着的实例一起清；默认只报 `PRODUCT_REFUSED reason=instance-running pids=…`（exit 2）。
+
+### 修复
+
+- **收尾按名字判残留**：`close()` 之后曾按窗口标题判断"窗口还在不在"，用户自己也开着记事本时，同名窗口会被当成"本次实例没关干净"，4 条验收用例在 teardown 全部报错。现在窗口存活按 owner pid + 创建时间判——同名不同实例的窗口不算我的。
+- **开跑前替用户杀进程**：产品回归此前发现目标已开就直接清掉再跑。现在先拒绝（`PRODUCT_REFUSED`，exit 2），因为单实例应用会把新启动转交给已开的那个，基线从一开始就是错的；要清必须显式 `-KillForeign`。
+- **失败路径不收尾**：`test-product.ps1` 改用 `try/finally` + `Clear-Ours`，中途异常也会把本次实例收掉，残留只报自己的 pid。
+- **固定 sleep 当同步**：`tools/pages.py` 里切页/开合弹层的 `time.sleep(0.2~0.6)` 换成 `wait_until(predicate, timeout)`，条件成立即走；快机器不再白等，慢机器不再随机。
+- **子面板判据看"涨"**：状态栏浮层会把功能区整块换掉，节点数从 155 掉到 93，"节点变多即打开"会误杀。改成"结构签名变化 + 节点 ≥ 40"，与采页面同一把尺子。
+- **门禁不认"拒绝启动"**：`integrations-accept.ps1 -WithCad` 现在识别 `PRODUCT_REFUSED` 并输出 `GATE_REFUSED`（exit 2），不再把它当成回归失败。
+
+P13：画图的"画"能力——坐标注入 + 像素判定，并把可用输入后端查清。
+
+### 新增
+
+- `tools/draw.py`：读 `desk-snap` 的 raw 找到画布（`Group automation_id=image`），按当前窗口矩形平移后注入鼠标轨迹，前后截同一块画布用 `numpy` 数差异像素，输出 `DRAW changed=N verdict=OK|SUSPECT`；支持 `--shape rect|line|zigzag`、`--backend ctypes|pyautogui|pynput`。实测矩形 `changed=9852`、耗时 874ms。
+- `docs/INPUT-BACKENDS.md`：输入注入与像素判定的库选型调查。结论：`ctypes` + `Pillow` + `numpy` 零第三方依赖即可完成"注入 + 判定"；`opencv` 仅在需要模板匹配/结构比对时可选；`pyautogui` / `pynput` 底层 API（`SetCursorPos` + `mouse_event`）能画，但封装层在画图 ink 上丢采样——单段直线稳定、三段以上或闭合路径基本只落一个点，步进加到 80ms 仍不稳定，故只保留为 experimental 后端。
+
+### 修复
+
+- **DPI 感知**：`tools/shot.py` / `tools/draw.py` 进程启动即声明 per-monitor DPI 感知。此前 UIA 报物理像素（1920×1080）、GDI 截图按逻辑像素（1536×864）走，画布框整体错位、注入只落一点。
+- **`ShowWindow` 用错常量**：`9` 是 `SW_RESTORE`，会把最大化的画图窗口还原成小窗，导致截图与注入坐标错位；改 `5`（`SW_SHOW`）。
+
+P13d：工具链通用化——把"CAD 专用"从代码里抽成一份档案，产品回归变成一条命令。
+
+### 新增
+
+- `targets/<name>.json` + `integrations/gpkit/target.py`：一个产品 = 一份档案（`app` / `exe_name` / `depth` / `min_nodes` / `env` / `identity` / `nav` / `deny`）。`load_target()` 读档案，`BaseNav` 规则判断标签页、功能区下拉、状态栏下拉、顶栏面板；`BASE_DENY` 与档案 `deny` 取并集；没有档案直接抛 `FileNotFoundError`——先写档案再接产品。
+- `scripts/new-target.ps1`：`-Name myapp -App "path:...app.exe"` 落一份默认档案并回读校验；目标已存在则拒绝（不覆盖别人的调参）。
+- `scripts/test-product.ps1`：通用产品回归入口（清旧资产 → 采页面 → 生成测试点 → 跑套件 → 残留检查），`-Target` / `-SkipCapture` / `-Exe` / `-MaxSub` / `-List`；末行 `PRODUCT_PASS target=… passed=N pages=M points=K leftover=0`。
+- `tools/pages.py` 重写为档案驱动：`--target` 必填，导航分类、页面身份（`identity`）、危险名单全来自档案，点击统一走 `gpkit.click_at`。实采 CAD 13 页 / 12 种结构签名，回归 18 条全绿（596s，残留 0）。
+- `integrations/pytest/test_targets.py`：档案契约 6 条（可加载、可列举、缺档案报错、deny 整名匹配、BASE_DENY 并集、面板与前缀规则），纯函数秒级。
+- `docs/TARGETS.md`：档案字段表、跑法、产物三处、新增产品的四步顺序。
+
+### 修复
+
+- **危险名单误伤**：`deny` 曾按子串匹配，状态栏的"捕捉栅格设置""极轴追踪设置"被 `设置` 连坐，状态栏下拉一个都采不到（页面数从 13 掉到 11）。改为整名相等匹配，`deny_suffix`（`close`）单独走后缀规则。
+- **启动页点击被判失败**：应用一启动就停在"开始"页，点它本来不会产生结构变化，`click_node` 曾直接报错。现在"无变化但当前标题已是目标标题"放行，只有真正没点动才报。
+- **点击传错对象**：`pages.py` 把 `Path` 当成 `Snap` 传给 `click_at`，子面板采集阶段直接 `AttributeError`。页面行内保留 `Snap` 对象供点击，写 `index.json` 时剔除。
+- **陈旧页面资产混入**：资产目录不清理，上一轮的状态栏截图会留在矩阵里（时间戳还是几小时前）。`test-product.ps1` 采页面段先删目录，页数以 `index.json` 为准（`-SkipCapture` 也能报对）。
+- **测试点文档截图点不开**：md 在 `docs/plans/`、图在 `draft/…/pages/`，链接按相对路径生成（`../../draft/integrations/<t>/pages/x.png`）。
+
+P13c：把上面的栈真正用到一台真产品上（CAD，Tauri + WebView2），页面 → 测试点 → 回归套件。
+
+### 新增
+
+- `tools/pages.py`：页面发现与采集。从控件树里找导航控件（`TabItem` / 功能区的 `rb-*-arrow` 下拉 / 状态栏 `sb-arrow` / 顶栏 `app-btn`、`search-btn`），逐页 `desk-snap` + 截图，落 `index.json`、`pages.md` 和每页 raw/model/png/overlay，末行 `PAGES_OK pages=N uniq=M`。实采 CAD 13 页（6 标签页 + 4 子面板 + 2 顶栏面板 + 根页），13 种结构签名。
+- `tools/testpoints.py`：页面资产 → 测试点文档 + pytest 套件。测试点分四类：标签页可达（切页后功能区标题必须变）、页面指纹（该页唯一名字的控件都在树里）、子面板开合（节点数增加再回落）、顶栏面板开关。实生 18 个测试点（P0 6 / P1 12），落 `docs/plans/cad-pages.md` + `integrations/generated/test_cad_pages.py`。
+- `scripts/test-cad.ps1`：单产品回归入口（采集 → 生成 → 跑套件 → 查残留），末行 `CAD_PASS passed=N pages=M points=K leftover=0`；换 SUT 只改 `-Exe` / `-Name`。
+- `integrations/gpkit`：`click_at()`（坐标点击 + 结构变化断言 + 一次重试）、`tap_xy()`、`press_escape()`、`window_rect()`、`alive_count()`——WebView2 里标签页/下拉没有 `InvokePattern`，只能走这条路。
+
+### 修复
+
+- **前台锁导致"点了没反应"**：`SetForegroundWindow` 对后台进程是静默拒绝的，窗口被编辑器压住时坐标点击全落在别人身上。`tools/tap.py` 改为"ALT 键解锁 + `AttachThreadInput` + `SetForegroundWindow` + 保持 TOPMOST 直到点完"，并用 `GetForegroundWindow` 核对；截图侧复用同一份实现（不再各写一遍）。
+- **`model_nodes` 丢控件**：模型行是 `id|role|type|name|class|auto|bounds`，`class` 列才是网页控件的稳定标识（`rb-lg-arrow`、`app-btn`），`auto` 列常为 `-`。此前按 `auto` 找下拉箭头，一个都找不到；`-` 也没归一成空串。现在两列都认，缺失值统一成 `""`。
+- **子面板串页**：`pages.py` 曾把 `nav_candidates` 的返回值按错顺序解包（把标签页当成了下拉），点"箭头"实际在点标签页，采出来的子页全是隔壁页；已按 `tabs / ribbon / status / panels` 四类分开，状态栏下拉只在根页收一次。
+- **截图校验对模态面板的已知限制**：CAD 的"搜索命令"面板是居中模态，整窗采样仍会被 `tools/shot.py` 判成 `SUSPECT`（大块纯色）。页面资产里已标注，回归用例不依赖这个 verdict，改看控件树节点数与标题。
+
+P13b：把"测试插件清单"落成项目固定的一套栈，而不是一次性的跑测脚本。
+
+### 新增
+
+- `pytest.ini`：全局约定一处生效——`testpaths`（手写 + 生成）、`-ra`、`--strict-markers`、`--timeout=180 --timeout-method=thread`、`xfail_strict`、marker `gui` / `slow`。
+- `integrations/requirements.txt`：pytest 9.2.0 + `pytest-timeout` / `pytest-rerunfailures` / `pytest-mock` / `pytest-cov` / `pytest-xdist` / `pytest-html` / `pytest-json-report` + `robotframework` 7.5.1 版本锁定；注释逐条写明 playwright / asyncio / django / requests-mock / hypothesis / allure 为何不引入。
+- `scripts/test-gui.ps1`：pytest 统一入口（`-Plumbing` 只跑契约、`-Rerun N` 本地查 flaky、`-Parallel` 仅纯函数），一次产出 `draft/reports/{pytest.xml,pytest.html,pytest.json,coverage.xml}`，末行 `TEST_PASS passed=N`。
+- `integrations/gpkit/capture.py`：门禁采集/收尾入口（`start` / `stop`），保证"开实例"和"关实例"用同一份代码。
+- `integrations/pytest/test_plumbing.py`：gpkit 契约 6 条（model 解析、短行忽略、缺 cli、launch 输出不可解析、diff 未知格式、close 空操作），秒级、不需要真实例。
+- `docs/TEST-STACK.md`：这套栈的目录结构、装法、命令、插件逐项取舍（用 / 不用及原因）、两条硬规矩。
+
+### 修复
+
+- `scripts/test-gui.ps1` 里 `& $Python @args` 把参数 splat 成了 PowerShell 自动变量 `$args`（空数组），python 实际拿到零参数进 REPL 干等——"全量入口 5 分钟无输出"的真因，不是插件慢。
+- `integrations/gpkit/gp.py` 的 `launch()` 现在等到控件树长出来（`nodes > 1`，最多 8s）再返回。此前 launch 刚回就 `locate`，空树上 0 命中，表现为"同一个用例时红时绿"。
+- `tools/shot.py` 纯色判据两处误报：菜单项/标签页/静态文本天生就是"底色上的文字"，加入 `FLAT_BY_DESIGN` 不参与判定；纯文字按钮（关闭标签页 / Copilot / 设置）预算由 10% 调到 40%（至少 3 个）。
+- `scripts/integrations-accept.ps1`：采集改走 `gpkit.capture`，收尾不再 `taskkill` 后靠进程名扫；同时校验 pytest 插件在位，pytest 段改调 `scripts/test-gui.ps1`。
+
+### 新增
+
+- `tools/quality.py`：把两份方法论文档里的指标落成一个能跑的命令——`--junit`（可重复，只统计本轮报告，
+  避免目录里旧 xml 混进来）、`--assets`（页面覆盖账）、`--leftover`（实例残留），输出
+  `QUALITY tests= pass= fail= skip= rate= layers= dur= defects_new= defects_open= reopened= pages= partial= leftover=`，
+  趋势写 `draft/reports/quality-trend.jsonl`，缺陷状态机写 `defects.json`（new / fixed / reopened）。
+- `scripts/test-product.ps1` 的 `Report-Quality`：每轮在 `finally` 里记账，**失败那一轮也留数**——
+  否则指标只统计"好天气"，一失败就看不见。
+- `integrations/pytest/test_quality_facts.py`：6 条契约（归一化、缺陷开闭、reopened、通过率、层归属、空报告）。
+
+### 修复
+
+- `tools/quality.py` 的 `norm_msg` 把 `3.4s` 这类单字符数字漏掉了（原正则 `\b\d{2,}\b`），
+  同一条缺陷每轮都被算成"新缺陷"，缺陷密度曲线被自己搅乱。改为 `\d+(?:\.\d+)?` → `#`。
+- 门禁"实例残留"判据被上一段连坐（同类错第三次，前两次是"按标题判""替用户杀进程"）：
+  `mcp` / `mcp-http` 段冒烟用 `taskkill /PID <launch 返回的 pid>` 收尾，而记事本的**窗口进程未必是那个 pid**，
+  留下的 5 个 `System32\notepad.exe` 被 `integrations` 的"零残留"判据算成 pytest 没关实例。
+  现在两处都改成**基线排除法**：进段前记一次 `notepad`/`mspaint` 的 pid 集合，出段后只认"这一段新冒出来的"。
+  - `scripts/integrations-accept.ps1`：先补清理、再判，清不掉才 FAIL，留 `reclaimed leftover ...` 行。
+  - `scripts/release-ready.ps1`：`Invoke-Gate` 前后夹同一层清理，打印 `gate-leftover reclaimed=N (...)`，
+    **不判 FAIL**——它是证据行，不是判据，否则等于把"一次能过"的门禁改成偶发红。
+
+
 ## [0.1.21] - 2026-12-03
 
 P12：把"能跑一轮"扩成"能被测试框架接住"——探针 × 截图交叉校验 → 推理计划 → 生成 pytest / Robot 脚本。

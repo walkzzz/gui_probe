@@ -122,43 +122,12 @@ def test_click_e10(probe):
     if probe.locate_count(auto="AddButton") != 1:
         pytest.skip("状态相关控件，当前实例不存在")
     before = probe.snap('before')
-    probe.click(auto="AddButton")
-    after = probe.snap('after')
-    d = probe.diff(before, after)
+    d = probe.click_verified(before, auto="AddButton")
     assert d["added"] + d["removed"] + d["changed"] >= 1, d
 
 def test_click_e25(probe):
     if probe.locate_count(auto="RewriteDropDownButton") != 1:
         pytest.skip("状态相关控件，当前实例不存在")
     before = probe.snap('before')
-    probe.click(auto="RewriteDropDownButton")
-    after = probe.snap('after')
-    d = probe.diff(before, after)
-    assert d["added"] + d["removed"] + d["changed"] >= 1, d
-
-def test_click_e26(probe):
-    if probe.locate_count(auto="FREButton") != 1:
-        pytest.skip("状态相关控件，当前实例不存在")
-    before = probe.snap('before')
-    probe.click(auto="FREButton")
-    after = probe.snap('after')
-    d = probe.diff(before, after)
-    assert d["added"] + d["removed"] + d["changed"] >= 1, d
-
-def test_click_e27(probe):
-    if probe.locate_count(auto="AvatarButton") != 1:
-        pytest.skip("状态相关控件，当前实例不存在")
-    before = probe.snap('before')
-    probe.click(auto="AvatarButton")
-    after = probe.snap('after')
-    d = probe.diff(before, after)
-    assert d["added"] + d["removed"] + d["changed"] >= 1, d
-
-def test_click_e28(probe):
-    if probe.locate_count(auto="SettingsButton") != 1:
-        pytest.skip("状态相关控件，当前实例不存在")
-    before = probe.snap('before')
-    probe.click(auto="SettingsButton")
-    after = probe.snap('after')
-    d = probe.diff(before, after)
+    d = probe.click_verified(before, auto="RewriteDropDownButton")
     assert d["added"] + d["removed"] + d["changed"] >= 1, d

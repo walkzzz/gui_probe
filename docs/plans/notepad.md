@@ -8,44 +8,44 @@
 
 | id | 角色 | 类型 | 名称 | automation_id | 框 |
 |---|---|---|---|---|---|
-| e0 | box | Pane | 无标题 - Notepad |  | 182,182,1440x753 |
-| e1 | ? | Header |  |  | 188,257,1428x640 |
-| e11 | ? | Header |  |  | 188,224,1428x33 |
-| e29 | ? | Header |  |  | 188,897,1428x32 |
-| e3 | ? | Header |  |  | 228,192,287x32 |
-| e12 | ? | Header |  |  | 188,224,1428x33 |
-| e2 | edit | Document | 文本编辑器 |  | 188,257,1428x640 |
-| e30 | ? | Header |  |  | 188,897,1428x32 |
-| e4 | ? | Header |  |  | 228,192,287x32 |
-| e13 | box | MenuBar |  | MenuBar | 188,224,168x32 |
-| e17 | click | Button | 标题 |  | 738,224,56x32 |
-| e18 | click | Button | 列表 |  | 794,224,56x32 |
-| e19 | click | Button | 加粗(Ctrl+B) |  | 850,224,32x32 |
-| e20 | click | Button | 斜体(Ctrl+I) |  | 882,224,32x32 |
-| e21 | click | Button | 删除线(Ctrl+Shift+X) |  | 914,224,32x32 |
-| e22 | click | Button | 链接(Ctrl+K) |  | 946,224,32x32 |
-| e23 | click | Button | 表 |  | 978,224,56x32 |
-| e24 | click | Button | 清除格式设置(Ctrl+空格) |  | 1034,224,32x32 |
-| e25 | click | Button | 写作工具 | RewriteDropDownButton | 1450,224,56x32 |
-| e26 | click | Button | 最近更新 | FREButton | 1510,225,30x30 |
-| e27 | click | Button | 用户头像 | AvatarButton | 1544,224,30x32 |
-| e28 | click | Button | 设置 | SettingsButton | 1578,224,30x32 |
+| e0 | box | Pane | 无标题 - Notepad |  | 130,130,1440x753 |
+| e1 | ? | Header |  |  | 136,205,1428x640 |
+| e11 | ? | Header |  |  | 136,172,1428x33 |
+| e29 | ? | Header |  |  | 136,845,1428x32 |
+| e3 | ? | Header |  |  | 176,140,287x32 |
+| e12 | ? | Header |  |  | 136,172,1428x33 |
+| e2 | edit | Document | 文本编辑器 |  | 136,205,1428x640 |
+| e30 | ? | Header |  |  | 136,845,1428x32 |
+| e4 | ? | Header |  |  | 176,140,287x32 |
+| e13 | box | MenuBar |  | MenuBar | 136,172,168x32 |
+| e17 | click | Button | 标题 |  | 686,172,56x32 |
+| e18 | click | Button | 列表 |  | 742,172,56x32 |
+| e19 | click | Button | 加粗(Ctrl+B) |  | 798,172,32x32 |
+| e20 | click | Button | 斜体(Ctrl+I) |  | 830,172,32x32 |
+| e21 | click | Button | 删除线(Ctrl+Shift+X) |  | 862,172,32x32 |
+| e22 | click | Button | 链接(Ctrl+K) |  | 894,172,32x32 |
+| e23 | click | Button | 表 |  | 926,172,56x32 |
+| e24 | click | Button | 清除格式设置(Ctrl+空格) |  | 982,172,32x32 |
+| e25 | click | Button | 写作工具 | RewriteDropDownButton | 1398,172,56x32 |
+| e26 | click | Button | 最近更新 | FREButton | 1458,173,30x30 |
+| e27 | click | Button | 用户头像 | AvatarButton | 1492,172,30x32 |
+| e28 | click | Button | 设置 | SettingsButton | 1526,172,30x32 |
 | e31 | ? | Text | 行 1，
-列 1 | ContentTextBlock | 204,905,64x16 |
-| e32 | text | Text | 0 个字符 | ContentTextBlock | 293,905,46x16 |
-| e33 | text | Text | 纯文本 | ContentTextBlock | 495,897,48x32 |
-| e34 | text | Text | 缩放 | ContentTextBlock | 1245,905,33x16 |
-| e35 | text | Text |  Windows (CRLF) | ContentTextBlock | 1313,905,89x16 |
-| e36 | text | Text |  UTF-8 | ContentTextBlock | 1481,905,35x16 |
-| e5 | box | Tab |  | Tabs | 228,192,287x32 |
-| e10 | click | Button | 添加新标签页 | AddButton | 481,198,32x24 |
-| e14 | click | MenuItem | 文件 | File | 192,224,48x32 |
-| e15 | click | MenuItem | 编辑 | Edit | 248,224,48x32 |
-| e16 | click | MenuItem | 查看 | View | 304,224,48x32 |
-| e6 | ? | List |  | TabListView | 230,192,248x32 |
-| e7 | click | TabItem | 无标题. 未修改。 |  | 232,192,246x32 |
-| e8 | text | Text | 无标题 |  | 245,200,36x15 |
-| e9 | click | Button | 关闭标签页 | CloseButton | 437,196,32x24 |
+列 1 | ContentTextBlock | 152,853,64x16 |
+| e32 | text | Text | 0 个字符 | ContentTextBlock | 241,853,46x16 |
+| e33 | text | Text | 纯文本 | ContentTextBlock | 443,845,48x32 |
+| e34 | text | Text | 缩放 | ContentTextBlock | 1193,853,33x16 |
+| e35 | text | Text |  Windows (CRLF) | ContentTextBlock | 1261,853,89x16 |
+| e36 | text | Text |  UTF-8 | ContentTextBlock | 1429,853,35x16 |
+| e5 | box | Tab |  | Tabs | 176,140,287x32 |
+| e10 | click | Button | 添加新标签页 | AddButton | 429,146,32x24 |
+| e14 | click | MenuItem | 文件 | File | 140,172,48x32 |
+| e15 | click | MenuItem | 编辑 | Edit | 196,172,48x32 |
+| e16 | click | MenuItem | 查看 | View | 252,172,48x32 |
+| e6 | ? | List |  | TabListView | 178,140,248x32 |
+| e7 | click | TabItem | 无标题. 未修改。 |  | 180,140,246x32 |
+| e8 | text | Text | 无标题 |  | 193,148,36x15 |
+| e9 | click | Button | 关闭标签页 | CloseButton | 385,144,32x24 |
 
 ## 建议用例
 

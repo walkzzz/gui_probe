@@ -17,6 +17,7 @@ class GpProbeLibrary:
     def __init__(self):
         self.probe = None
         self._before = None
+        self._last = {}
 
     # ---- 生命周期 ----
     def launch_app(self, app: str = "notepad"):
@@ -69,12 +70,13 @@ class GpProbeLibrary:
     def click_control(self, automation_id: str = "", name: str = "", control_type: str = ""):
         if self._before is None:
             self._before = self.probe.snap("before")
+        self._last = {"auto": automation_id, "name": name, "control_type": control_type}
         return self.probe.click(automation_id, name, control_type)
 
     def click_should_change_model(self):
-        after = self.probe.snap("after")
-        d = self.probe.diff(self._before, after)
-        self._before = after
+        # 首次点击常只把窗口激活、没落到控件上；允许重试一次再判红。
+        d = self.probe.click_verified(self._before, retries=1, **(self._last or {}))
+        self._before = self.probe.snap("after")
         if d["added"] + d["removed"] + d["changed"] < 1:
             raise AssertionError(f"点击没有引起任何变化：{d}")
         return d

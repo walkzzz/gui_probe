@@ -173,7 +173,13 @@ def render_md(app: str, nodes: list[dict], points: list[dict], gap_list: list[st
 # 菜单项（MenuItem）在很多应用里没有 InvokePattern，点了不生效；
 # 关闭/最小化会直接把 SUT 弄没，测试里不能点。
 CLICKABLE_TYPES = {"Button", "TabItem", "CheckBox", "RadioButton", "SplitButton"}
-DESTRUCTIVE = {"CloseButton", "关闭", "最小化", "最大化", "Minimize", "Maximize"}
+# 关闭/最小化会直接把 SUT 弄没；账号/设置类入口会弹系统对话框（甚至拉出 Windows 安全中心
+# 的凭据弹窗），弹窗会挡住后续用例的窗口绑定——这些一律不进自动用例。
+DESTRUCTIVE = {
+    "CloseButton", "关闭", "最小化", "最大化", "Minimize", "Maximize",
+    "AvatarButton", "SettingsButton", "FREButton", "SignInButton", "AccountButton",
+    "用户头像", "设置", "登录",
+}
 
 
 def executable(p: dict) -> bool:
@@ -267,9 +273,7 @@ def emit_pytest(app: str, points: list[dict]) -> str:
         body.append('        pytest.skip("状态相关控件，当前实例不存在")')
         if p["kind"] == "click":
             body += ["    before = probe.snap('before')",
-                     f'    probe.click({arg}="{value}")',
-                     "    after = probe.snap('after')",
-                     "    d = probe.diff(before, after)",
+                     f'    d = probe.click_verified(before, {arg}="{value}")',
                      '    assert d["added"] + d["removed"] + d["changed"] >= 1, d', ""]
         else:
             body += [f'    probe.type_text("{p["text"]}")',

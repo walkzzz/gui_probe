@@ -1,0 +1,17 @@
+# gui-probe 的 Python 测试栈（与 pytest.ini / scripts/test-gui.ps1 配套）
+#
+# 只放"项目真的要跑"的包；版本按本机实测锁定，避免报告插件漂移改输出格式。
+pytest==9.2.0
+pytest-timeout==2.5.0          # 单测硬超时：GUI 注入卡死不能拖住门禁
+pytest-rerunfailures==16.7     # flaky 重跑，只在本地排查时开（门禁不开）
+pytest-mock==3.17.0            # mocker fixture：mock cli 输出、故障注入
+pytest-cov==7.1.0              # 覆盖 integrations/gpkit
+pytest-xdist==3.8.0            # 只用于纯函数用例；GUI 用例禁止 -n
+pytest-html==4.2.0             # 单文件 HTML 报告
+pytest-json-report==1.5.0      # CI 机读 JSON
+robotframework==7.5.1
+
+# 说明：
+# - pytest-playwright / pytest-asyncio / pytest-django / requests-mock 这类
+#   同类清单里高频的插件，本项目用不上：SUT 是 Windows 桌面程序，不是 Web 也不是 HTTP。
+# - hypothesis 暂不引入：GUI 用例的输入是"坐标与控件树"，属性基测试在这个层面收益很低。

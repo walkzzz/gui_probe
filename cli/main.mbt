@@ -123,9 +123,24 @@ fn notepad_exe() -> String {
 }
 
 ///|
-/// 基准 SUT 白名单：只认这两个，别让 desk-launch 变成任意启动器。
-fn app_known(app : String) -> Bool {
-  app == "notepad" || app == "paint"
+/// 目标解析：内置 SUT（notepad / paint），或 `path:<盘符绝对路径>.exe`。
+/// 显式路径不是"放开白名单"——必须由调用方给出确定的 exe，
+/// 拼错或不存在由 launch 阶段报错，不会悄悄换成别的程序。
+fn resolve_target(app : String) -> Result[String, String] {
+  if app.has_prefix("path:") {
+    let p = app[5:].to_owned()
+    if p.length() < 5 || !p.has_suffix(".exe") || !p.contains(":\\") {
+      return Err("路径模式要 path:<盘符绝对路径>.exe，收到 \{p}")
+    }
+    return Ok(p)
+  }
+  if app == "paint" {
+    return Ok(paint_exe())
+  }
+  if app == "notepad" {
+    return Ok(notepad_exe())
+  }
+  Err("未知应用 \{app}（可用 notepad / paint / path:<绝对路径>.exe）")
 }
 
 ///|
@@ -138,15 +153,6 @@ fn paint_exe() -> String {
     None => "C:\\Users\\Public"
   }
   base + "\\Microsoft\\WindowsApps\\mspaint.exe"
-}
-
-///|
-fn app_exe(app : String) -> String {
-  if app == "paint" {
-    paint_exe()
-  } else {
-    notepad_exe()
-  }
 }
 
 ///|
@@ -545,9 +551,12 @@ fn cmd_cover(baseline_path : String, out_path : String, snap_path : String) -> U
 /// 桌面端后端用的单步命令：一次调用只做一件事，进程退出后窗口仍活着。
 /// 面板（Node 瘦后端）靠 pid 反复 bind，不长期持有 UIA 会话。
 fn cmd_desk_launch(app : String) -> Unit {
-  if !app_known(app) {
-    println("ERR launch: 未知应用 \{app}（只允许 notepad / paint）")
-    return
+  let exe = match resolve_target(app) {
+    Ok(p) => p
+    Err(e) => {
+      println("ERR launch: \{e}")
+      return
+    }
   }
   let cfg = @shared.SessionConfig::default()
   let session = match @core.Session::open(cfg) {
@@ -557,7 +566,7 @@ fn cmd_desk_launch(app : String) -> Unit {
       return
     }
   }
-  let pid = match session.launch(app_exe(app), "[]", "") {
+  let pid = match session.launch(exe, "[]", "") {
     Ok(p) => p
     Err(e) => {
       println("ERR launch: \{e}")
@@ -573,7 +582,7 @@ fn cmd_desk_launch(app : String) -> Unit {
 
 ///|
 /// 采一次快照，同时落两份：raw JSON（可再解析）与 model wire（给人看）。
-fn cmd_desk_snap(pid : Int, raw_path : String, model_path : String) -> Unit {
+fn cmd_desk_snap(pid : Int, raw_path : String, model_path : String, depth : Int) -> Unit {
   let cfg = @shared.SessionConfig::default()
   let session = match @core.Session::open(cfg) {
     Ok(s) => s
@@ -590,12 +599,12 @@ fn cmd_desk_snap(pid : Int, raw_path : String, model_path : String) -> Unit {
     }
   }
   let _ = @core.settle(fn() {
-    match session.tree_json(6, true) {
+    match session.tree_json(depth, true) {
       Ok(j) => j
       Err(_) => ""
     }
   }, @core.WaitOpts::fast())
-  match session.tree_json(6, true) {
+  match session.tree_json(depth, true) {
     Ok(raw) => {
       let w1 = @core.write_text_file(raw_path, raw)
       match @core.parse_snapshot(raw) {
@@ -823,10 +832,13 @@ fn main {
     }
     "desk-snap" => {
       if argv.length() < 5 {
-        println("用法: cli desk-snap <pid> <raw.json> <model.txt>")
+        println("用法: cli desk-snap <pid> <raw.json> <model.txt> [depth]")
         return
       }
-      cmd_desk_snap(digits_to_int(argv[2], 0), argv[3], argv[4])
+      // depth 可调：默认 6 够桌面控件；WebView2/Tauri 应用要 12+ 才穿到 DOM 层。
+      let depth = if argv.length() > 5 { digits_to_int(argv[5], 6) } else { 6 }
+      let depth = if depth < 1 { 1 } else if depth > 24 { 24 } else { depth }
+      cmd_desk_snap(digits_to_int(argv[2], 0), argv[3], argv[4], depth)
     }
     "desk-diff" => {
       if argv.length() < 4 {

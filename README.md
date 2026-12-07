@@ -34,7 +34,7 @@ gui-probe/
 ├── native/uia_bridge/    Rust UIA 桥（C ABI 导出 + p0check 验收程序）
 ├── scripts/              构建与验收脚本 + 门禁 + 成果入库
 ├── tests/                samples（标注基线）、golden（验收产物）、fixtures、lint
-├── docs/                 ROADMAP、SPRINT、DATASTORE、FAKE_BRIDGE（桥接缝设计）、DIFF（快照差异）、CASE（用例格式）、GEN（用例生成器）、COVER（标注基线覆盖率）、DESKTOP（桌面面板）、MCP（两种传输）、FORMS（三形态一致）、SOAK（长时稳定性）、APPS（多应用支持）
+├── docs/                 ROADMAP、SPRINT、DATASTORE、FAKE_BRIDGE（桥接缝设计）、DIFF（快照差异）、CASE（用例格式）、GEN（用例生成器）、COVER（标注基线覆盖率）、DESKTOP（桌面面板）、MCP（两种传输）、FORMS（三形态一致）、SOAK（长时稳定性）、APPS（多应用支持）、INPUT-BACKENDS（输入注入与像素判定的库选型调查）、TEST-STACK（pytest/Robot 测试栈）、TARGETS（目标档案：换产品只加 JSON）、REA-STUDY（向 REA 学的四条工程规约）、plans/cad-pages（CAD 页面测试点）
 └── draft/                临时产物（不入库）
 ```
 
@@ -272,3 +272,4 @@ python scripts\query_store.py "SELECT stage, passed || '/' || total FROM runs"
 ## 下一步
 
 见 `docs/ROADMAP.md`（P0–P10）与 `docs/SPRINT.md`（Sprint 0–2 的任务、DoD、Sprint 1 实时进度）。
+

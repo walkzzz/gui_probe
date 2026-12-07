@@ -9,11 +9,12 @@
 
 name = "forgui/gui-probe"
 
-version = "0.1.21"
+version = "0.1.22"
 
 preferred_target = "native"
 
 description = "Windows GUI 自动化测试平台：MoonBit 编排 + Rust UIA 桥"
+
 
 
 

@@ -1,0 +1,27 @@
+{
+  "name": "cad",
+  "app": "path:C:\\Users\\Administrator\\AppData\\Local\\CAD\\cad.exe",
+  "exe_name": "cad.exe",
+  "depth": 14,
+  "min_nodes": 40,
+  "env": {
+    "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--force-renderer-accessibility"
+  },
+  "identity": {
+    "class": "rb-body"
+  },
+  "nav": {
+    "tab_type": "TabItem",
+    "sub_suffix": "-arrow",
+    "ribbon_prefix": "rb-",
+    "status_prefix": "sb-",
+    "panels": ["app-btn", "search-btn"],
+    "panel_title": "rb-panel-title",
+    "icon_only": "icon-only",
+    "deny_suffix": "close"
+  },
+  "deny": [
+    "签名", "账户", "账号", "设置", "帮助",
+    "Signature", "Account", "Settings", "Help"
+  ]
+}

@@ -96,7 +96,7 @@ INVENTORY = [
         "kind": "name"
     },
     {
-        "value": "关闭",
+        "value": "还原",
         "kind": "name"
     }
 ]
@@ -112,20 +112,9 @@ def test_inventory(probe):
     # 但超过 20% 就说明窗口结构真的变了，判红。
     assert len(missing) <= max(1, len(INVENTORY) // 5), missing
 
-def test_click_e14(probe):
-    if probe.locate_count(auto="SettingsButton") != 1:
-        pytest.skip("状态相关控件，当前实例不存在")
-    before = probe.snap('before')
-    probe.click(auto="SettingsButton")
-    after = probe.snap('after')
-    d = probe.diff(before, after)
-    assert d["added"] + d["removed"] + d["changed"] >= 1, d
-
 def test_click_e25(probe):
     if probe.locate_count(auto="OptionsButton") != 1:
         pytest.skip("状态相关控件，当前实例不存在")
     before = probe.snap('before')
-    probe.click(auto="OptionsButton")
-    after = probe.snap('after')
-    d = probe.diff(before, after)
+    d = probe.click_verified(before, auto="OptionsButton")
     assert d["added"] + d["removed"] + d["changed"] >= 1, d
