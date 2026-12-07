@@ -9,7 +9,7 @@
 |---|---|---|---|
 | L1 规范 | `docs/PROBE-PLAYBOOK.md`（七步流水线 + 判据）、`targets/*.json`（导航规则）、`docs/plans/*.md`（测试点） | 有 | 准入（能不能开跑）与准出（能不能放行）没分桶，`test-product.ps1` 只有一个 `PRODUCT_FAIL` |
 | L2 观测 | `tools/quality.py`：通过率 / 时长 / 分层比例 / 缺陷台账 / 趋势 / **不稳定率 f** / **MTTR τ** | 有 | 变更覆盖率 cΔ、缺陷密度 d、逃逸率 e 无口径——`STATE_MISSING` 显式写出来，不用 0 冒充 |
-| L3 决策 | `scripts/release-ready.ps1`（17 项）、`test-product.ps1` 的 `PRODUCT_PASS/FAIL` | 有 | 只有"阻断"没有"告警"档。定律 L4：门禁强度超过团队成熟度会被绕过 |
+| L3 决策 | `scripts/release-ready.ps1`（17 项）、`test-product.ps1` 的 `PRODUCT_PASS/FAIL` | 有 | 准入与准出已分桶（见下节），但只有"阻断"没有"告警"档。定律 L4：门禁强度超过团队成熟度会被绕过 |
 | L4 进化 | `draft/reports/defects.json`（open / fixed / reopened）+ 回归套件 + CHANGELOG | 部分 | "缺陷 → 用例"没有强制校验；缺陷台账不区分"产品缺陷"和"测试自身不稳" |
 
 ## 状态向量 S(t) = (p, cΔ, d, e, τ, tfb, f)
@@ -33,14 +33,31 @@
 - **L5 信噪比**：同一条用例单跑过、全量挂（实测 3 条），如果直接进缺陷台账，就是 3 条假缺陷把真红灯淹掉。这是 `f` 分量的由来——它量的是"噪声"，不是"缺陷"。
 - **L7 闭环增值**：0.1.23 修的收尾/绑定判据、0.1.25 修的生成物污染，都是从实测缺陷回到规则。PROBE-PLAYBOOK 的"八种假象"就是这份复利。
 
-## 这一版补的三件事
+## 已补的五件事
 
 1. **观测**：`quality.py` 增 `STATE` / `STATE_MISSING` 两行与 `flaky_rate`、`mttr_days`；逐用例结果落 `case-runs.jsonl`，f 才有分母。
 2. **采集不假绿**：`pages.py` 里"点了没反应"不再记成"与根页重复的一页"——那会把漏采抹平成"重复"，页数还好看。现在算未覆盖（`partial=true`），并在 `index.json` 的 `unopened` 里点名。
 3. **门禁不吃旧账**：`test-product.ps1` 跑 pytest 前删旧 junit/html，跑完校验 mtime；报告没更新就是 `PRODUCT_FAIL stale-report`。
+4. **决策分桶**：`test-product.ps1` 的退出码从"一个 FAIL"拆成准入（3）/ 准出（1）/ 拒绝（2）/ 工具故障（4），`integrations-accept.ps1` 按码分流。顺带修了一个错误分支上的二次异常：步骤 3 之前 `exit` 时 `$junit` 未定义，`finally` 里的 `Test-Path $junit` 会抛错，把真正的失败原因盖掉。
+5. **展示层不吃旧页面**：`site` 门禁原来开着 `reuseExistingServer: true`，上一轮没退干净的静态服务会让浏览器打开几十分钟前的构建产物。假红（旧页面 vs 新快照）和假绿（旧页面恰巧吻合）是同一个根因的两个方向，后者更危险——没有信号。现在每轮自己 build + 起服务，端口被占直接红并点名 pid。**观测层本身也会读到过期事实，这是 L1 的第二次踩坑**：第一次是报告文件旧，这次是页面旧。
+
+## 决策层：退出码分桶
+
+门禁的判据不是"红不红"，而是**红灯由谁负责**。同一个 `exit 1` 既可能是"产品回归挂了"，也可能是"CAD 没装"，自动化只能瞎猜着重试。
+
+| 退出码 | 前缀 | 语义 | 谁该动 |
+|---|---|---|---|
+| 0 | `PRODUCT_PASS` | 通过 | — |
+| 1 | `PRODUCT_FAIL` | 准出不达标：用例失败、收尾有残留 | 改代码 |
+| 2 | `PRODUCT_REFUSED` | 用户自己的实例在跑，本次不动它 | 等人 |
+| 3 | `ADMIT_FAIL` | 准入失败：python / 档案 / exe / 页面资产缺 | 修环境后重跑 |
+| 4 | `HARNESS_FAIL` | 测试系统自身故障：采集崩、生成器崩、报告没写、树看不懂 | 报工具 bug，重试无用 |
+
+分桶的判据：**重试有没有意义**。环境缺（3）修好就过；工具崩（4）重试一百次也一样；质量不达标（1）只能改代码；实例被占（2）等人。
+
+`integrations-accept.ps1` 的 `-WithCad` 已按这套码分流（`GATE_ADMIT_FAIL` / `GATE_HARNESS_FAIL`），不再把"CAD 没装"报成"CAD 回归失败"。
 
 ## 下一格
 
-- 准入/准出分桶（`ADMIT_*` / `EXIT_*`），把"环境没准备好"和"质量不达标"分开——现在两者都叫 `PRODUCT_FAIL`，处置完全不同。
 - 缺陷台账加 `kind`（product / test-infra），f 高的用例不进产品缺陷统计。
 - 变更影响选层（`scripts/test-affected.ps1`）：改 `tools/*.py` 不必跑 20 分钟的 UI 全量。

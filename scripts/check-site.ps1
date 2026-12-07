@@ -25,6 +25,16 @@ if (-not $npm) {
 }
 Write-Output ("node {0} / npm {1}" -f (& node -v), (& npm -v))
 
+# 端口上还挂着上一轮的静态服务时，Playwright 会测到旧页面（甚至假通过）。
+# 不复用已有服务是配置层的保证，这里再把"端口被占"这件事说清楚，别让人对着假红改半天。
+$busy = @(Get-NetTCPConnection -LocalPort 8788 -State Listen -ErrorAction SilentlyContinue)
+if ($busy.Count -gt 0) {
+  $pids = ($busy | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique) -join ","
+  Write-Output "GATE_FAIL site: 端口 8788 已被 pid=$pids 占用（多半是上一轮残留的静态服务，会测到旧页面）"
+  Write-Output "  先 Stop-Process -Id $pids -Force，再重跑"
+  exit 5
+}
+
 if (-not (Test-Path "node_modules")) {
   Write-Output "npm ci（首次安装页面测试依赖）..."
   & npm ci

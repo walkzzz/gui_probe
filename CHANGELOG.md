@@ -9,6 +9,18 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.27] - 2026-12-07
+
+P18：门禁的退出码分桶——红灯要分清"谁该负责"。
+
+- `scripts/test-product.ps1`：退出码从"一个 `PRODUCT_FAIL` 打天下"拆成四类。`0` 通过、`1` 准出不达标（用例失败 / 残留）、`2` 用户实例在跑、`3` 准入失败（python / 档案 / exe / 页面资产缺）、`4` 测试系统自身故障（采集崩、生成器崩、报告没写、树看不懂）。判据只有一条：**重试有没有意义**——环境缺修好就过，工具崩重试无用，质量不达标只能改代码。
+- 新增前置检查：`path:` 形式的被测程序不存在时直接 `ADMIT_FAIL reason=exe-missing`，不让 launch 抛栈再让人猜。
+- `scripts/integrations-accept.ps1`：`-WithCad` 按码分流，`ADMIT_FAIL` / `HARNESS_FAIL` 单独报，不再把"CAD 没装"显示成"CAD 回归失败"。
+- 修一个错误分支上的二次异常：步骤 3 之前 `exit` 时 `$junit` 未定义，`finally` 里 `Test-Path $junit` 在 `$ErrorActionPreference=Stop` 下抛错，把真正的失败原因盖掉。现在 `$junit` 提前声明。
+- `docs/QUALITY-CONTROL.md`：补"决策层的退出码分桶"一节。
+- 修 `site` 门禁的假红/假绿同一个根因：`playwright.config.mjs` 原来是 `reuseExistingServer: true`，只要 8788 上挂着上一轮没退干净的 `http.server`，浏览器测的就是**旧页面**——断言对不上像真 bug（假红），若旧页面恰巧与快照吻合就是假绿。现在改为 `reuseExistingServer: false`（每轮自己 build + 起服务），`scripts/check-site.ps1` 再补一道端口预检：8788 被占直接 `GATE_FAIL site: 端口 8788 已被 pid=… 占用`、exit 5，并给出清理命令。本轮就踩到了：残留 pid 7488 让三条 dashboard 用例连挂两轮。
+- 实测：`-List` → 0、未知档案 → 3、exe 不存在 → 3、无页面资产 → 3、实例被占 → 2；`1` / `4` 为分支映射，本轮未构造真实触发。
+
 ## [0.1.26] - 2026-12-07
 
 P17：按《测试系统理论》补观测层，并把"采集漏了"从"重复页"里拆出来。

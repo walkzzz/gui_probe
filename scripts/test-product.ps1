@@ -14,6 +14,14 @@
 #   - 跑完只允许"本次开的那份"存在过；残留 = 红，失败路径也会清。收不掉的会报 pid。
 #
 # 末行固定：PRODUCT_PASS target=cad passed=18 pages=13 points=18 leftover=0
+#
+# 退出码分桶（自动化靠它决定"重试 / 等人 / 报工具 bug"，混成一个码就只能瞎猜）：
+#   0  PRODUCT_PASS    通过
+#   1  PRODUCT_FAIL   准出不达标：用例失败、收尾有残留 —— 该拦
+#   2  PRODUCT_REFUSED 用户自己的实例在跑，本次不动它 —— 等人
+#   3  ADMIT_FAIL     准入失败：python / 档案 / exe / 页面资产缺 —— 修环境后重跑
+#   4  HARNESS_FAIL   测试系统自身故障：采集崩、生成器崩、报告没写、树看不懂 —— 报工具 bug
+# 判据：环境问题不该被读成"产品质量差"（会被当成偶发重试掉），工具故障也不该被读成"环境没备好"。
 # 产物：draft/integrations/<t>/pages（资产）、docs/plans/<t>-pages.md（测试点）、
 #       integrations/products/<t>/test_<t>_pages.py（套件）、draft/reports/<t>-*.xml/html
 
@@ -31,7 +39,7 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 $python = "C:\Users\Administrator\AppData\Local\Doubao\User Data\sandbox_runtime\bases\fa694f517e5995233c80a9a8db5212c2\python\python.exe"
-if (-not (Test-Path $python)) { Write-Output "PRODUCT_FAIL target=$Target python missing"; exit 1 }
+if (-not (Test-Path $python)) { Write-Output "ADMIT_FAIL target=$Target reason=python-missing"; exit 3 }
 
 if ($List) {
   Get-ChildItem "$root\targets\*.json" | ForEach-Object { $_.BaseName }
@@ -40,13 +48,20 @@ if ($List) {
 
 $profilePath = "$root\targets\$Target.json"
 if (-not (Test-Path $profilePath)) {
-  Write-Output "PRODUCT_FAIL target=$Target profile missing $profilePath"
-  exit 1
+  Write-Output "ADMIT_FAIL target=$Target reason=profile-missing path=$profilePath"
+  exit 3
 }
 $profile = Get-Content $profilePath -Raw | ConvertFrom-Json
 $exeName = if ($profile.exe_name) { $profile.exe_name } else { [IO.Path]::GetFileName(($profile.app -replace "^path:", "")) }
 $appArg = if ($Exe) { $Exe } else { $profile.app }
 if ($Exe -and $Exe.StartsWith("path:")) { $exeName = [IO.Path]::GetFileName($Exe.Substring(5)) }
+
+# 被测程序本身不在：这是"环境没备好"，不是"产品挂了"。早说，别让 launch 报一堆栈再让人猜。
+$appPath = $appArg -replace "^path:", ""
+if ($appArg.StartsWith("path:") -and -not (Test-Path -LiteralPath $appPath)) {
+  Write-Output "ADMIT_FAIL target=$Target reason=exe-missing path=$appPath"
+  exit 3
+}
 
 $env:PYTHONPATH = "$root\integrations"
 $pagesDir = "$root\draft\integrations\$Target\pages"
@@ -91,12 +106,15 @@ function Clear-Ours {
 $pages = 0
 $points = 0
 $passed = 0
+# 提前声明：步骤 3 之前退出的路径也会走 finally，未定义变量会让 Test-Path 抛二次异常，
+# 把真正的失败原因淹掉（$ErrorActionPreference=Stop 下尤其明显）。
+$junit = ""
 
 # 度量：分层比例 / 通过率 / 缺陷台账 / 趋势。放进 finally 是故意的——
 # 失败那一轮才最需要记账（新缺陷、复发），只在成功路径上算等于把最该看的样本丢了。
 # 只喂本轮报告：目录里还躺着上一轮的 xml，扫目录会把两次运行混成一个通过率。
 function Report-Quality {
-  if (-not (Test-Path $junit)) { return }
+  if (-not $junit -or -not (Test-Path $junit)) { return }
   $qOut = (& $python "$root\tools\quality.py" --junit $junit --assets $pagesDir --leftover 0 2>&1 | Out-String)
   foreach ($ln in ($qOut.Trim() -split "`n")) {
     if ($ln -match "^(QUALITY|QUALITY_|STATE|STATE_)") { Write-Output ("  " + $ln.Trim()) }
@@ -111,13 +129,13 @@ try {
     $capOut = (& $python "$root\tools\pages.py" --target $Target --app $appArg --out $pagesDir --max-sub $MaxSub 2>&1 | Out-String)
     if ($capOut -match "PAGES_REFUSED reason=(\S+)") {
       # 一个导航入口都没找到：这不是"产品只有一个页面"，是我们没看懂它的树。
-      # 拒绝并报出看到的节点数，让人去调 depth / nav 规则，而不是产出一份假完整的资产。
-      Write-Output ("PRODUCT_REFUSED reason={0} target={1}" -f $Matches[1], $Target)
+      # 属工具/规则的故障（HARNESS），不是准入也不是准出——重试没用，得改 depth / nav 规则。
+      Write-Output ("HARNESS_FAIL reason=pages-refused detail={0} target={1}" -f $Matches[1], $Target)
       Write-Output $capOut
-      exit 2
+      exit 4
     }
     if ($capOut -notmatch "PAGES_OK pages=(\d+) uniq=(\d+)") {
-      Write-Output "PRODUCT_FAIL target=$Target capture"; Write-Output $capOut; exit 1
+      Write-Output "HARNESS_FAIL target=$Target reason=capture"; Write-Output $capOut; exit 4
     }
     $pages = [int]$Matches[1]
     Write-Output ("  capture pages={0} uniq={1}" -f $pages, $Matches[2])
@@ -126,10 +144,14 @@ try {
       Write-Output "  capture partial=true（有导航分支未采集，测试点文档已标注覆盖边界）"
     }
     if ($capOut -notmatch "close killed=(\d+)") {
-      Write-Output "PRODUCT_FAIL target=$Target capture did not close SUT"; Write-Output $capOut; exit 1
+      Write-Output "HARNESS_FAIL target=$Target reason=capture-leftover"; Write-Output $capOut; exit 4
     }
   }
-  if (-not (Test-Path "$pagesDir\index.json")) { Write-Output "PRODUCT_FAIL target=$Target no page assets"; exit 1 }
+  if (-not (Test-Path "$pagesDir\index.json")) {
+    # 没有资产：要么没跑过采集就 -SkipCapture，要么采集被删了。前置条件不满足，不是产品问题。
+    Write-Output "ADMIT_FAIL target=$Target reason=no-assets path=$pagesDir"
+    exit 3
+  }
   $pages = [int](@((Get-Content "$pagesDir\index.json" -Raw | ConvertFrom-Json).pages).Count)
   Write-Output ("  assets pages={0}" -f $pages)
 
@@ -137,7 +159,7 @@ try {
   $genOut = (& $python "$root\tools\testpoints.py" --pages $pagesDir --app $Target `
       --out-md $planMd --emit-pytest $suite 2>&1 | Out-String)
   if ($genOut -notmatch "POINTS app=$Target pages=(\d+) points=(\d+)") {
-    Write-Output "PRODUCT_FAIL target=$Target testpoints"; Write-Output $genOut; exit 1
+    Write-Output "HARNESS_FAIL target=$Target reason=testpoints"; Write-Output $genOut; exit 4
   }
   $points = [int]$Matches[2]
   Write-Output ("  points={0} plan={1}" -f $points, (Split-Path -Leaf $planMd))
@@ -151,7 +173,7 @@ try {
   $pyOut = (& $python -m pytest $suite -q -p no:cacheprovider `
       --junitxml $junit --html $html --self-contained-html 2>&1 | Out-String)
   if (-not (Test-Path $junit) -or (Get-Item $junit).LastWriteTime -lt $tRun) {
-    Write-Output "PRODUCT_FAIL target=$Target stale-report"; Write-Output $pyOut; exit 1
+    Write-Output "HARNESS_FAIL target=$Target reason=stale-report"; Write-Output $pyOut; exit 4
   }
   $lastLines = (($pyOut.Trim() -split "`n" | Select-Object -Last 2) -join " / ")
   Write-Output ("  " + $lastLines)

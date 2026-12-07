@@ -22,7 +22,10 @@ export default defineConfig({
   webServer: {
     command: `node serve.mjs`,
     url: "http://127.0.0.1:8788/index.html",
-    reuseExistingServer: true,
+    // 绝不复用已有服务：上一轮崩掉时留下的静态服务会让这里测到旧页面，
+    // 而"旧页面"和"真页面"的断言差异看起来跟真 bug 一模一样（甚至可能假通过）。
+    // 门禁要的是"当前仓库构建出的页面"，每次自己起。
+    reuseExistingServer: false,
     timeout: 20_000,
   },
 });

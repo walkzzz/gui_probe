@@ -180,6 +180,18 @@ if ($WithCad) {
         $Matches[1], $Matches[2])
     exit 2
   }
+  # 准入/工具故障与"产品回归挂了"要分开报：前者改环境或改工具，后者才是该拦的代码问题。
+  if ($cadOut -match "ADMIT_FAIL target=(\S+) reason=(\S+)") {
+    Write-Output ("GATE_ADMIT_FAIL integrations: CAD {0}（{1}）—— 环境没备好，不是产品回归失败" -f `
+        $Matches[1], $Matches[2])
+    exit 3
+  }
+  if ($cadOut -match "HARNESS_FAIL target=(\S+) reason=(\S+)") {
+    Write-Output ("GATE_HARNESS_FAIL integrations: CAD {0}（{1}）—— 测试系统自身故障，重试无用" -f `
+        $Matches[1], $Matches[2])
+    Write-Output $cadOut
+    exit 4
+  }
   if ($cadOut -notmatch "PRODUCT_PASS target=cad passed=(\d+) pages=(\d+) points=(\d+) leftover=0") {
     Write-Output "GATE_FAIL integrations: CAD regression"
     Write-Output $cadOut
