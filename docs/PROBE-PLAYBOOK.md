@@ -1,0 +1,105 @@
+# 探测一个新桌面应用的作业指导
+
+这份文档是 desktop-app-probe skill 的正文，同时随仓库分发：克隆本仓库就带着这份流程。
+两者内容一致；若哪天不一致，**以本文件为准**。
+
+这份指导书不解释工具参数（参数以 `--help` 为准，字段含义在 `docs/TARGETS.md`），只回答一件事：
+**每一步怎么判断"真的成了"，以及没成的时候先查哪里。** 这条判断链是踩出来的，丢掉要再踩一遍。
+
+## 0. 先定位工具栈
+
+`GUI_PROBE_ROOT` 优先，否则默认 `C:\forGUI\gui-probe`；用 `git -C <root> rev-parse --show-toplevel` 确认。
+
+- Python：`C:\Users\Administrator\AppData\Local\Doubao\User Data\sandbox_runtime\bases\fa694f517e5995233c80a9a8db5212c2\python\python.exe`
+  —— 本机唯一装了 pytest/robot/pyautogui/Pillow 的那份。换机必须重新确认是哪个，别把依赖装到第二个解释器上。
+- 构建：`scripts\moon-build.ps1`（Rust 2–3s + moon 编译 + 拷 `uia_bridge.dll`）。**改过 Rust 就必须重建**，否则跑的是旧 DLL，改了像没改。
+- 动手前先读两份：`docs/TARGETS.md`（档案每个字段的作用与默认）、`docs/INPUT-BACKENDS.md`（UIA / WebView2 / 坐标点击各自的边界）。
+
+## 1. 流水线：七步，每步一条判据
+
+| # | 做什么 | 命令 | 通过判据（不过就不要往下走） |
+|---|---|---|---|
+| 0 | 自检工具链 | `scripts\moon-build.ps1 -Run doctor` | 全部 `[PASS]`，末行 OK |
+| 1 | 记基线 + 清会话状态 | 见"开工前两件事" | 基线快照已取；清状态返回条数已记账 |
+| 2 | 首次绑定目标 | `cli desk-launch path:<exe>` | `OK pid=<窗口pid> root=... launcher=<pid>`，两个 pid 都要记 |
+| 3 | 探深度，看见业务控件 | `cli desk-snap <pid> <raw.json> <model.txt> <depth>` | model 里出现**业务控件**（按钮/输入框/树项），不是只有 Pane/Header 外壳 |
+| 4 | 写档案 | `scripts\new-target.ps1 -Name <n> -App "path:<exe>"` 再手改 | `targets/<n>.json` 能被 `gpkit.target.load_target` 回读；`min_nodes` 不超过实测节点数的一半 |
+| 5 | 全量采集 | `$py tools\pages.py --target <n> --max-sub 0 --out draft/integrations/<n>/pages` | `PAGES_OK pages=N uniq=M`；`index.json` 里 `partial=false`、`unopened=0`、`skipped={}`、`coverage` 每类都满 |
+| 6 | 测试点 | `$py tools\testpoints.py --pages <上面那个目录> --app <n> --out-md docs/plans/<n>-pages.md` | 每页至少 1 条；"缺口"一节写的是"没采"，不是"不存在" |
+| 7 | 套件 + 收尾 | `scripts\test-product.ps1 -Target <n> -MaxSub 0` | `PRODUCT_PASS target=<n> passed>=pages pages=N points=N leftover=0` |
+
+纳门禁时给 `scripts\integrations-accept.ps1` 加 `-With<Name>`；默认不开，它会独占前台十几分钟。
+
+### 开工前两件事
+
+```powershell
+. <root>\scripts\_sut.ps1          # 归属判据的唯一实现，别自己写第二份
+$base = Get-SutSnapshot            # 基线：只认本段新起的实例
+$null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（记事本 462 条那件事）
+```
+
+## 2. 五条硬规矩
+
+1. **归属**：只认本段新起的实例。不按窗口标题判（会把用户的窗口算进来），不按"全系统同名进程"判（会把旧残留算进来），不替用户杀他想留的那份。收尾 = 进程关掉 **且** 状态清掉。
+2. **wire 上只能有一次 `bind`**。录制/回放要求调用序列严格一致，多一次 `tree` 探针或循环 `bind`，都会让 `wire identical` 比对错位。所有等待留在 `native/uia_bridge/src/bind.rs`。
+3. **等待不许靠遍历 UIA**。跨进程 UIA 在窗口未响应时会永久阻塞（表现为 cli CPU 恒 0、一次 `explore` 挂半小时）。判断"窗口就绪"只用 Win32 属性：类名、标题、窗口枚举。
+4. **强证据优先**：节点数是弱证据（壳窗口 7 个节点、真页面 40+ 都可能被当成"起来了"）；强证据是**业务控件名 + 结构签名 + 页面 identity**。
+5. **同类症状第二次出现，就把它变成工具里的一个判据**，不要写第三个一次性脚本。这个栈存在的理由就是这个。
+
+## 3. 假象清单（最值钱的一节）
+
+| 看着像成了 | 实际 | 怎么区分 |
+|---|---|---|
+| 树有节点 | 绑到了输入法宿主 `InputSiteWindowClass` | class 里有没有 `inputsite`/`msctf`/`ime`；真页面应有 Document/业务控件 |
+| 树有 7 个壳节点 | 绑到了"标签条"壳窗口（标题就叫应用名） | 主窗口标题通常含 ` - ` 应用名后缀 |
+| 树突然只剩十几个节点 | WebView2 前台丢失，无障碍树塌回壳体 | 先 `tap.py --focus --pid` 抬前台，再等树长回来 |
+| 用例 PASS | 上一轮的报告被当成这一轮（解析失败时没写新报告） | 跑前删旧报告；判据里显式判"解析失败"这类错误串 |
+| 覆盖看着全 | `-MaxSub 2` 让"只采了一部分"也 PASS | 看 `index.json` 的 `partial` 与 `coverage`；全量用 `-MaxSub 0` |
+| 进程关了 | 会话状态还在，下一轮树形态被污染 | `TabState`/`WindowState` 条数；冷启动 8–16s 就是它 |
+| 点成功了 | 坐标点在遮挡窗口上 | 截图里目标区域是不是前台；先 `bring_to_front` |
+| 断言全绿 | 用例根本没解析成功 | 报告里 `passed=0 failed=0` 且无失败行，比红更可疑 |
+
+## 4. 症状 → 先查哪里
+
+| 症状 | 首查 | 确认方式 |
+|---|---|---|
+| `desk-launch` 后树只有外壳 | 绑到宿主/壳窗口 | model 里是否只有 `InputSiteWindowClass`、节点数是否 ≤8 |
+| `desk-snap` 冷启动 8–16s | 会话恢复状态堆积 | 数 `LocalState\TabState` 下的 `.bin` |
+| `explore` 长时间不回、cli CPU 恒 0 | 有代码在窗口未响应时遍历 UIA | 查 `bind.rs` 之外是否出现 UIA 轮询 |
+| `replay-accept` 报 wire 不一致 | 录制段与回放段调用序列不一致 | 首行差异如 `期望 op=bind，实际 op=release` |
+| `click auto=X 目标未命中` 且 nodes 不涨 | 树没建好就点了 | 等节点数到 `min_nodes` 再点 |
+| 门禁报残留实例 | 收尾按 launcher pid 杀（打空） | 对比 `desk-launch` 的 `pid=` 与 `launcher=` |
+| `ModuleNotFoundError: gpkit` | 工具没自己注入 sys.path | 直接跑工具也要能 `--help` |
+| 用例超时但不报错 | 前台被抢，UIA 树塌陷 | 加 `tap.py --focus`，或把窗口保持 TOPMOST |
+
+## 5. 交付物（缺一样就是没做完）
+
+- `targets/<n>.json` —— 产品差异只在这份档案里
+- `draft/integrations/<n>/pages/` —— 每页 `raw.json` / `model.txt` / `png` / `overlay.png` + `index.json` + `pages.md`
+- `docs/plans/<n>-pages.md` —— 页面矩阵、逐页测试点、覆盖缺口、跑法
+- `integrations/products/<n>/test_<n>_pages.py` —— 套件，每条用例自己收尾（`finally` 里关）
+- `draft/reports/<n>-product.xml|html` —— 本轮报告
+- 末行 `PRODUCT_PASS ... leftover=0`，且 `Get-Process` 里没有本次新起的实例
+
+## 6. 细节在哪
+
+- 命令、参数、产物位置：`docs/TARGETS.md`、`docs/INTEGRATIONS.md`、`docs/CASE.md`、`docs/DESKTOP.md`、`docs/MCP.md`
+- 每条坑的现象 / 根因 / 做法（含三条已证伪、别再试的方案）：在 `desktop-app-probe` skill 的 `references/pitfalls.md`
+- 一次真实交付的完整时间线与数据：`docs/plans/cad-pages.md` + 本文档的"CAD 那一轮"一节
+- 输入后端差异（UIA / WebView2 / 坐标点击）：`docs/INPUT-BACKENDS.md`
+
+## 7. CAD 那一轮（拿来对照"完成"长什么样）
+
+目标 `C:\Users\Administrator\AppData\Local\CAD\cad.exe`（Tauri + WebView2，类 AutoCAD 界面）。
+
+- depth 从 6 试到 **14** 才穿到 DOM 层（6 只有 WebView2 壳），根页 156 节点；写进档案。
+- identity 用 `rb-body`（class=`ribbon-panel`）：所有页面都有，比节点数可靠。
+- `targets/cad.json` 的 `env` 必须带 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility`，否则没有 DOM 层节点。
+- 全量采集 24 页：`tabs 6/6`、`ribbon_subs 12/12`、`status_subs 3/3`、`panels 2/2`，`partial=false`、`unopened=0`、`skipped={}`；签名 uniq 16（两页同签名属正常）；图标按钮 tips 102 got / 0 none。
+- 各页节点数：开始 156 / 插入 85 / 注释 100 / 视图 102 / 管理 89 / 输出 83；下拉页 93–161。
+- 29 个测试点、套件 12 条 `TOGGLES`；回归 `PRODUCT_PASS target=cad passed=29 pages=24 points=29 leftover=0`，853s。
+
+两个容易搞错的结构判断：
+
+- 标签页只有 6 个（`rbtab-home|insert|annotate|view|manage|output`）。**没有"绘制""修改"标签页**——它们是功能区**面板标题** `rb-panel-title has-more`，点开是一整列命令。
+- 面板里 17 个只画图标的按钮（class 带 `icon-only`）名字里没有内容，命令名与快捷键只在悬停气泡里（`删除 命令：ERASE (E)`）。

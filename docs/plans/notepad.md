@@ -8,7 +8,7 @@
 
 | id | 角色 | 类型 | 名称 | automation_id | 框 |
 |---|---|---|---|---|---|
-| e0 | box | Pane | *soak 40 - Notepad |  | 208,208,1440x753 |
+| e0 | box | Pane | *gui-probe negative case - Notepad |  | 208,208,1440x753 |
 | e1 | ? | Header |  |  | 214,283,1428x640 |
 | e10 | ? | Header |  |  | 214,250,1428x33 |
 | e28 | ? | Header |  |  | 214,923,1428x32 |
@@ -31,8 +31,8 @@
 | e26 | click | Button | 用户头像 | AvatarButton | 1570,250,30x32 |
 | e27 | click | Button | 设置 | SettingsButton | 1604,250,30x32 |
 | e30 | ? | Text | 行 1，
-列 8 | ContentTextBlock | 230,931,64x16 |
-| e31 | text | Text | 7 个字符 | ContentTextBlock | 319,931,46x16 |
+列 1 | ContentTextBlock | 230,931,64x16 |
+| e31 | text | Text | 23 个字符 | ContentTextBlock | 319,931,53x16 |
 | e32 | text | Text | 纯文本 | ContentTextBlock | 521,923,48x32 |
 | e33 | text | Text | 缩放 | ContentTextBlock | 1271,931,33x16 |
 | e34 | text | Text |  Windows (CRLF) | ContentTextBlock | 1339,931,89x16 |
@@ -43,8 +43,8 @@
 | e15 | click | MenuItem | 查看 | View | 330,250,48x32 |
 | e6 | ? | List |  | TabListView | 256,218,248x32 |
 | e9 | click | Button | 添加新标签页 | AddButton | 507,224,32x24 |
-| e7 | click | TabItem | soak 40. 已修改。 |  | 258,218,246x32 |
-| e8 | text | Text | soak 40 |  | 271,226,41x15 |
+| e7 | click | TabItem | gui-probe negative case. 已修改。 |  | 258,218,246x32 |
+| e8 | text | Text | gui-probe negative case |  | 271,226,131x15 |
 
 ## 建议用例
 
@@ -66,16 +66,16 @@
 | P1 | e21 click | click | diff.added+removed+changed>=1 | name=链接(Ctrl+K) (high) |
 | P1 | e22 click | click | diff.added+removed+changed>=1 | name=表 (high) |
 | P1 | e23 click | click | diff.added+removed+changed>=1 | name=清除格式设置(Ctrl+空格) (high) |
-| P1 | e7 click | click | diff.added+removed+changed>=1 | name=soak 40. 已修改。 (high) |
+| P1 | e7 click | click | diff.added+removed+changed>=1 | name=gui-probe negative case. 已修改。 (high) |
 | P1 | e9 click | click | diff.added+removed+changed>=1 | automation_id=AddButton (high) |
 | P2 | e0 group | assert_exists | children>=1 | control_type=Pane (high) |
-| P2 | e31 text_assert | assert_exists | exists | name=7 个字符 (medium) |
+| P2 | e31 text_assert | assert_exists | exists | name=23 个字符 (medium) |
 | P2 | e32 text_assert | assert_exists | exists | name=纯文本 (medium) |
 | P2 | e33 text_assert | assert_exists | exists | name=缩放 (medium) |
 | P2 | e34 text_assert | assert_exists | exists | name= Windows (CRLF) (medium) |
 | P2 | e35 text_assert | assert_exists | exists | name= UTF-8 (medium) |
-| P2 | e7 group | assert_exists | children>=1 | name=soak 40. 已修改。 (high) |
-| P2 | e8 text_assert | assert_exists | exists | name=soak 40 (medium) |
+| P2 | e7 group | assert_exists | children>=1 | name=gui-probe negative case. 已修改。 (high) |
+| P2 | e8 text_assert | assert_exists | exists | name=gui-probe negative case (medium) |
 
 ## 覆盖缺口
 

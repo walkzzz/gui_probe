@@ -24,11 +24,11 @@ INVENTORY = [
         "kind": "name"
     },
     {
-        "value": "soak 40. 已修改。",
+        "value": "gui-probe negative case. 已修改。",
         "kind": "name"
     },
     {
-        "value": "soak 40. 已修改。",
+        "value": "gui-probe negative case. 已修改。",
         "kind": "name"
     },
     {

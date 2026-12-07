@@ -5,7 +5,7 @@ Suite Teardown    Close App
 *** Test Cases ***
 主要控件都能定位
     Launch App    notepad
-    FOR    ${v}    IN    文本编辑器    soak 40. 已修改。    soak 40. 已修改。    AddButton    File    Edit    View    标题    列表    加粗(Ctrl+B)    斜体(Ctrl+I)    删除线(Ctrl+Shift+X)    链接(Ctrl+K)    表    清除格式设置(Ctrl+空格)    RewriteDropDownButton    FREButton    AvatarButton    SettingsButton
+    FOR    ${v}    IN    文本编辑器    gui-probe negative case. 已修改。    gui-probe negative case. 已修改。    AddButton    File    Edit    View    标题    列表    加粗(Ctrl+B)    斜体(Ctrl+I)    删除线(Ctrl+Shift+X)    链接(Ctrl+K)    表    清除格式设置(Ctrl+空格)    RewriteDropDownButton    FREButton    AvatarButton    SettingsButton
         Skip If Missing    automation_id=${v}
         Locate Should Hit    automation_id=${v}
     END

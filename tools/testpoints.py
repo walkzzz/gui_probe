@@ -15,11 +15,19 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from collections import Counter
 from pathlib import Path
 
-from gpkit.gp import model_nodes
-from gpkit.page import NAMABLE_TYPES, body_of, denied, unique_named  # noqa: F401
+# 和 tools/pages.py 同一条规矩：工具自己能跑，不要求调用方先 export PYTHONPATH。
+# 缺这两行时 `python tools/testpoints.py --help` 直接 ModuleNotFoundError: gpkit，
+# 而它恰恰是"新接一个产品"时要先看接口的那个工具。
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "integrations"))
+
+from gpkit.gp import model_nodes  # noqa: E402
+from gpkit.page import NAMABLE_TYPES, body_of, denied, unique_named  # noqa: E402,F401
 
 # 危险名单兜底：index.json 没写 deny 时用这份（正常路径下由档案 + 采集写进 index）
 DENY = {
