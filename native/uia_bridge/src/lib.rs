@@ -148,23 +148,41 @@ pub extern "C" fn gp_bind_window(launcher_pid: i32, timeout_ms: i32) -> i32 {
     let out = call(move |ctx: &mut Ctx| {
         let pre = ctx.pre_pids.clone();
         let pre_w = ctx.pre_hwnds.clone();
-        match bind::bind_window(&pre, &pre_w, pid, t) {
-            Ok(w) => match bind::element_for_window(ctx, w.pid, &w.title) {
-                Some(el) => {
-                    let hwnd = w.hwnd;
-                    Out::Int(ctx.alloc(el, hwnd) as i64)
-                }
-                None => ctx.set_err(
-                    error::E_BIND_TIMEOUT,
-                    format!(
-                        "窗口已出现但未取到 UIA 元素: title={} pid={} class={}",
-                        w.title, w.pid, w.class
+        // 一次 bind 就够：挑"主窗口而不是标签条壳"的判断已经在 bind_window 里做完
+        //（纯 Win32 属性 + 最多 1.5s 等待）。wire 上不能有第二次 bind，
+        // 否则录制/回放的序列会错位（实测 replay-accept 报 `期望 op=bind，实际 op=release`）。
+        // 这里也不再量树：跨进程 UIA 遍历在窗口未响应时会长时间阻塞，
+        // 实测把一次 explore 卡死 30 分钟。树够不够大由调用方自己的 tree 调用暴露。
+        let skip: std::collections::HashSet<isize> = std::collections::HashSet::new();
+        match bind::bind_window(&pre, &pre_w, pid, t, &skip) {
+            Ok(w) => {
+                let win_pid = w.pid;
+                match bind::element_for_window(ctx, w.pid, &w.title) {
+                    Some(el) => {
+                        ctx.bound_pid = win_pid;
+                        Out::Int(ctx.alloc(el, w.hwnd) as i64)
+                    }
+                    None => ctx.set_err(
+                        error::E_BIND_TIMEOUT,
+                        format!(
+                            "窗口已出现但未取到 UIA 元素: title={} pid={} class={}",
+                            w.title, w.pid, w.class
+                        ),
                     ),
-                ),
-            },
+                }
+            }
             Err(e) => ctx.set_err(error::E_BIND_TIMEOUT, e),
         }
     });
+    as_i32(out)
+}
+
+/// 最近一次 bind 选中的窗口进程 pid（0 = 还没绑过）。
+/// 调用方拿到它之后再用它做 snap/locate/click，就不用每次重新猜窗口——
+/// 记事本的 launcher pid 与窗口 pid 常常不是一个，拿 launcher pid 去猜既慢又容易猜错。
+#[no_mangle]
+pub extern "C" fn gp_bound_pid() -> i32 {
+    let out = call(|ctx: &mut Ctx| Out::Int(ctx.bound_pid as i64));
     as_i32(out)
 }
 

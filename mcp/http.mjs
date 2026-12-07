@@ -140,7 +140,13 @@ const server = createServer(async (req, res) => {
 
   if (req.method === "DELETE") {
     const sid = req.headers["mcp-session-id"] || "";
+    const rec = sessions.get(String(sid));
     const existed = sessions.delete(String(sid));
+    // 会话结束 = 这个会话开的实例必须跟着结束。收尾在服务端做，客户端不需要知道怎么关。
+    if (rec) {
+      const summary = rec.api.close();
+      log(`session ${String(sid).slice(0, 8)} delete → ${summary}`);
+    }
     audit(req, existed ? 204 : 404, "delete");
     res.writeHead(existed ? 204 : 404);
     return res.end();
@@ -206,8 +212,28 @@ const server = createServer(async (req, res) => {
 
 setInterval(() => {
   const now = Date.now();
-  for (const [id, rec] of sessions) if (now - rec.touched > IDLE_MS) sessions.delete(id);
+  for (const [id, rec] of sessions) {
+    if (now - rec.touched > IDLE_MS) {
+      sessions.delete(id);
+      // 空闲回收同样是"会话结束"，一样要把它开的实例收掉。
+      log(`session ${String(id).slice(0, 8)} idle → ${rec.api.close()}`);
+    }
+  }
 }, 60 * 1000).unref();
+
+// 服务自己在退出（Ctrl+C / 被 kill）时也要收：否则进程没了，它开的窗口还在。
+for (const sig of ["SIGINT", "SIGTERM"]) {
+  process.on(sig, () => {
+    for (const [id, rec] of sessions) {
+      try {
+        log(`session ${String(id).slice(0, 8)} shutdown → ${rec.api.close()}`);
+      } catch {
+        /* 已经在关了 */
+      }
+    }
+    process.exit(0);
+  });
+}
 
 server.listen(PORT, HOST, () => {
   // PORT=0 时由系统分配，必须以 server.address() 的真实端口为准

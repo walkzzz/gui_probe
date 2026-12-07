@@ -65,7 +65,15 @@ try {
   console.log(`FORM mcp FAIL: ${e.message}`);
   process.exitCode = 1;
 } finally {
-  if (pid) spawnSync("taskkill", ["/PID", String(pid), "/F"], { stdio: "ignore" });
+  // 三形态一致性比较也要守"开的实例必须关"：走 gp_close，不猜 pid。
+  try {
+    const closed = await rpc("tools/call", { name: "gp_close", arguments: {} });
+    const txt = (closed.content || []).map((c) => c.text).join(" ");
+    console.log(`FORM mcp close ${txt}`);
+  } catch (e) {
+    console.log(`FORM mcp close WARN: ${e.message}`);
+    if (pid) spawnSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
+  }
   server.stdin.end();
   server.kill();
 }

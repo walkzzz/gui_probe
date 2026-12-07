@@ -33,6 +33,7 @@ test "open_with 失败时错误串带桥的 last_error" {
     generation: b.generation,
     launch: b.launch,
     bind: b.bind,
+    bound_pid: b.bound_pid,
     tree: b.tree,
     find: b.find,
     prop: b.prop,

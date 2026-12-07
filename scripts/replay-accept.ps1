@@ -8,6 +8,8 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+. "$PSScriptRoot/_sut.ps1"
+$null = Clear-NotepadState
 
 $bridge = "$root\native\uia_bridge\target\debug"
 $exe = "$root\_build\native\debug\build\cli\cli.exe"

@@ -83,6 +83,14 @@ pub fn Session::bind(
 }
 
 ///|
+/// 最近一次 bind 选中的窗口进程 pid（0 = 没绑过）。
+/// 与 launcher pid 分开暴露：记事本是"启动器 + 真窗口"两段式，后续 snap/locate/click
+/// 都要用窗口 pid，否则每次都得重新猜窗口（慢，而且会猜到输入法宿主上）。
+pub fn Session::bound_pid(self : Session) -> Int {
+  (self.bridge.bound_pid)().to_int()
+}
+
+///|
 /// 采集原始树 JSON。不做解析，解析交给 snapshot.mbt。
 pub fn Session::tree_json(
   self : Session,

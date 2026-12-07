@@ -104,8 +104,16 @@ main()
     console.log(`MCP_PAINT_FAIL: ${e.message}`);
     process.exitCode = 1;
   })
-  .finally(() => {
-    if (appPid) spawnSync("taskkill", ["/PID", String(appPid), "/F"], { stdio: "ignore" });
+  .finally(async () => {
+    // 收尾走 gp_close（归属判定）。appPid 是启动器，画图的窗口归属另一个进程，taskkill 它没用。
+    try {
+      const closed = await rpc("tools/call", { name: "gp_close", arguments: {} });
+      const txt = (closed.content || []).map((c) => c.text).join(" ");
+      console.log(`OK gp_close ${txt}`);
+    } catch (e) {
+      console.log(`MCP_PAINT_CLOSE_WARN: ${e.message}`);
+      if (appPid) spawnSync("taskkill", ["/PID", String(appPid), "/T", "/F"], { stdio: "ignore" });
+    }
     server.stdin.end();
     server.kill();
   });

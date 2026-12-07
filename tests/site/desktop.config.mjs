@@ -5,8 +5,10 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: ".",
   testMatch: ["desktop.spec.mjs"],
-  timeout: 90_000,
-  expect: { timeout: 10_000 },
+  timeout: 120_000,
+  // 启动/采集是真的开一个记事本并走 UIA：冷启动实测 5–12s，10s 的默认等待会偶发红。
+  // 这里给足时间——它测的是"能不能真的开起来"，不是"开多快"。
+  expect: { timeout: 30_000 },
   fullyParallel: false,
   retries: 0,
   reporter: [["list"]],

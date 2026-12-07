@@ -37,6 +37,9 @@ if (-not (Test-Path $exe)) {
   exit 1
 }
 New-Item -ItemType Directory -Force -Path "$root\draft\p9" | Out-Null
+. "$PSScriptRoot/_sut.ps1"
+$null = Clear-NotepadState
+$sutBase = Get-SutSnapshot
 
 function Get-Triple([string]$text) {
   if ($text -match "added=(\d+) removed=(\d+) changed=(\d+)") {
@@ -75,6 +78,8 @@ $proc = Start-Process -FilePath "node" `
 
 function Stop-Desk {
   if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+  # 后端是被强杀的，它自己的退出钩子跑不到；窗口在这里按基线收。
+  [void](Clear-SutLeftover $sutBase)
 }
 
 $deskTriple = $null
@@ -125,5 +130,14 @@ if (($cliTriple -join "/") -ne ($deskTriple -join "/") -or ($cliTriple -join "/"
   exit 1
 }
 
-Write-Output ("GATE_PASS forms: cli == desktop == mcp (+{0}/-{1}/~{2})" -f $cliTriple[0], $cliTriple[1], $cliTriple[2])
+# 三形态各开过一次实例：形状一致还不够，实例也得都关掉。
+$left = @(Get-SutLeftover $sutBase)
+if ($left.Count -gt 0) {
+  $names = Format-SutList $left
+  [void](Clear-SutLeftover $sutBase)
+  Write-Output "GATE_FAIL forms: leftover $names"
+  exit 1
+}
+
+Write-Output ("GATE_PASS forms: cli == desktop == mcp (+{0}/-{1}/~{2}) leftover=0" -f $cliTriple[0], $cliTriple[1], $cliTriple[2])
 exit 0

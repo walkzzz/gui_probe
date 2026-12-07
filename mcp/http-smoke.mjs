@@ -159,7 +159,18 @@ main()
     console.log(`MCP_HTTP_SMOKE_FAIL: ${e.message}`);
     process.exitCode = 1;
   })
-  .finally(() => {
-    if (launchedPid) spawnSync("taskkill", ["/PID", String(launchedPid), "/F"], { stdio: "ignore" });
+  .finally(async () => {
+    // 收尾交给服务端的 gp_close（归属判定），不再猜 launch 返回的 pid。
+    if (sid && token) {
+      try {
+        await fetch(url, {
+          method: "DELETE",
+          headers: { "x-gp-token": token, "mcp-session-id": sid },
+        });
+      } catch {
+        /* 会话可能已删 */
+      }
+    }
+    if (launchedPid) spawnSync("taskkill", ["/PID", String(launchedPid), "/T", "/F"], { stdio: "ignore" });
     server.kill();
   });

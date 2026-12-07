@@ -52,10 +52,16 @@ $proc = Start-Process -FilePath "node" `
 
 $hd = @{ "x-gp-token" = $token; "Origin" = $base }
 $launchedPid = 0
+. "$PSScriptRoot/_sut.ps1"
+$null = Clear-NotepadState
+$sutBase = Get-SutSnapshot
 
 function Stop-Soak {
   if ($proc -and -not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
-  if ($launchedPid) { & taskkill /PID $launchedPid /F 2>&1 | Out-Null }
+  # 按基线兜：Stop-Process 是强杀，后端的退出钩子不会执行，窗口得在 PowerShell 侧收。
+  $lost = @(Clear-SutLeftover $sutBase)
+  if ($lost.Count -gt 0) { Write-Output ("  warning: 残留 " + (Format-SutList $lost)) }
+  $launchedPid = 0
 }
 
 try {
@@ -110,14 +116,11 @@ try {
   Write-Output ("  slowest cycle {0}ms" -f $slowest)
 
   $ok = ($rssGrowth -lt 5) -and ([Math]::Abs($hDelta) -le 15)
-  # 收尾后确认没有留下记事本（本轮启动的那个必须没了）
-  if ($launchedPid) {
-    Stop-Process -Id $launchedPid -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 400
-    $left = Get-Process -Id $launchedPid -ErrorAction SilentlyContinue
-    if ($left) { Write-Output "GATE_FAIL soak: SUT process $launchedPid survived cleanup"; $ok = $false }
-    $launchedPid = 0
-  }
+  # 收尾后确认没有留下实例：判据是基线排除（不认 launch 返回的 pid），
+  # 因为记事本是启动器 + 真窗口两段式，pid 对不上是常态而不是异常。
+  $lost = @(Clear-SutLeftover $sutBase)
+  if ($lost.Count -gt 0) { Write-Output ("GATE_FAIL soak: SUT leftover " + (Format-SutList $lost)); $ok = $false }
+  $launchedPid = 0
 
   if (-not $ok) {
     Write-Output "GATE_FAIL soak: growth over budget (rss<5%, |handles|<=15)"

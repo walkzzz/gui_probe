@@ -123,9 +123,16 @@ try {
   console.log(`MCP_SMOKE_FAIL: ${e.message}`);
   process.exitCode = 1;
 } finally {
-  // 收掉本次启动的记事本，避免每跑一次冒烟就留一个进程（并发多了会让 launch 采到空壳）
-  const pid = launchedPid;
-  if (pid) spawnSync("taskkill", ["/PID", String(pid), "/F"], { stdio: "ignore" });
+  // 收尾走服务端自己的 gp_close：开实例和关实例用同一份代码（mcp/procs.mjs 的归属判定）。
+  // 以前这里 taskkill launch 返回的 pid —— 那是启动器，记事本的窗口在另一个进程里，
+  // 于是每跑一次冒烟就漏一个进程，最后被下一个门禁的"零残留"判据抓个正着。
+  try {
+    const closed = parseTool(await rpc("tools/call", { name: "gp_close", arguments: {} }));
+    step(`gp_close ${closed && closed.closed ? closed.closed : closed}`);
+  } catch (e) {
+    console.log(`MCP_SMOKE_CLOSE_WARN: ${e.message}`);
+    if (launchedPid) spawnSync("taskkill", ["/PID", String(launchedPid), "/T", "/F"], { stdio: "ignore" });
+  }
   server.stdin.end();
   server.kill();
 }

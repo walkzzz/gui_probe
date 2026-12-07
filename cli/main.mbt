@@ -223,7 +223,7 @@ fn cmd_explore(out_path : String, max_nodes : Int, record_path : String) -> Unit
       return
     }
   }
-  match session.bind(pid, cfg.bind_timeout_ms) {
+  match bind_real(session, pid, cfg.bind_timeout_ms) {
     Ok(_) => ()
     Err(e) => {
       println("bind 失败: \{e}")
@@ -389,7 +389,7 @@ fn cmd_case(case_path : String, report_path : String) -> Unit {
       return
     }
   }
-  match session.bind(pid, cfg.bind_timeout_ms) {
+  match bind_real(session, pid, cfg.bind_timeout_ms) {
     Ok(_) => ()
     Err(e) => {
       println("bind 失败: \{e}")
@@ -436,7 +436,7 @@ fn cmd_gen(out_path : String, snap_path : String) -> Unit {
       return
     }
   }
-  match session.bind(pid, cfg.bind_timeout_ms) {
+  match bind_real(session, pid, cfg.bind_timeout_ms) {
     Ok(_) => ()
     Err(e) => {
       println("bind 失败: \{e}")
@@ -503,7 +503,7 @@ fn cmd_cover(baseline_path : String, out_path : String, snap_path : String) -> U
       return
     }
   }
-  match session.bind(pid, cfg.bind_timeout_ms) {
+  match bind_real(session, pid, cfg.bind_timeout_ms) {
     Ok(_) => ()
     Err(e) => {
       println("bind 失败: \{e}")
@@ -550,6 +550,20 @@ fn cmd_cover(baseline_path : String, out_path : String, snap_path : String) -> U
 ///|
 /// 桌面端后端用的单步命令：一次调用只做一件事，进程退出后窗口仍活着。
 /// 面板（Node 瘦后端）靠 pid 反复 bind，不长期持有 UIA 会话。
+///|
+/// 绑定到"树里确实有内容"的窗口，而不是"有个窗口了"就返回。
+///
+/// 为什么要多看一眼：记事本冷启动时先冒出的是输入法宿主/空壳窗口，绑上它树里只有
+/// 个位数节点。实测 `cli case` 因此报"目标未命中: auto=AddButton"（树 7 个节点）。
+/// 绑错就重绑，最多三次；三次都还是空壳，就把最后一次的错原样交出去。
+/// 绑定真窗口。重试在 `gp_bind_window` 内部（Rust 侧），这里**只发一次 bind**：
+/// 录制/回放要求 wire 序列与业务调用严格一致，多一次 bind 就会让
+/// `replay-accept` 的字节比对错位（实测 `期望 op=bind，实际 op=release`）。
+/// "窗口还没长出应用控件"由 Rust 侧的 `pick_bound_element` 负责等。
+fn bind_real(session : @core.Session, pid : Int, timeout : Int) -> Result[Unit, String] {
+  session.bind(pid, timeout)
+}
+
 fn cmd_desk_launch(app : String) -> Unit {
   let exe = match resolve_target(app) {
     Ok(p) => p
@@ -573,8 +587,17 @@ fn cmd_desk_launch(app : String) -> Unit {
       return
     }
   }
-  match session.bind(pid, cfg.bind_timeout_ms) {
-    Ok(_) => println("OK pid=\{pid.to_string()} root=\{session.root_ref().to_string()}")
+  match bind_real(session, pid, cfg.bind_timeout_ms) {
+    Ok(_) => {
+      // 输出**窗口进程 pid**，不是 launcher pid。两者常常不是一个（记事本两段式启动），
+      // 拿 launcher pid 去做后续 snap/locate/click 会每次重新猜窗口：慢（8–12s），
+      // 而且会猜到输入法宿主上（树里只剩 1 个节点）。launcher 一并打出来，便于排查。
+      let win = session.bound_pid()
+      let shown = if win > 0 { win } else { pid }
+      println(
+        "OK pid=\{shown.to_string()} root=\{session.root_ref().to_string()} launcher=\{pid.to_string()}",
+      )
+    }
     Err(e) => println("ERR bind: \{e}")
   }
   session.release(session.root_ref())
@@ -591,7 +614,7 @@ fn cmd_desk_snap(pid : Int, raw_path : String, model_path : String, depth : Int)
       return
     }
   }
-  match session.bind(pid, cfg.bind_timeout_ms) {
+  match bind_real(session, pid, cfg.bind_timeout_ms) {
     Ok(_) => ()
     Err(e) => {
       println("ERR bind: \{e}")

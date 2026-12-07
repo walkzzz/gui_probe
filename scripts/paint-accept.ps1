@@ -11,6 +11,9 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+. "$PSScriptRoot/_sut.ps1"
+$null = Clear-NotepadState
+$base = Get-SutSnapshot
 
 $exe = "$root\_build\native\debug\build\cli\cli.exe"
 if (-not (Test-Path $exe)) {
@@ -95,7 +98,10 @@ try {
   $ok = $true
 }
 finally {
-  if ($appPid) { & taskkill /PID $appPid /F 2>&1 | Out-Null }
+  # 收尾按归属（快照里没有的就是这一段起的），不按 desk-launch 返回的 pid：
+  # 画的窗口不一定在启动器进程里，taskkill 那个 pid 可能是空转。
+  $lost = @(Clear-SutLeftover $base)
+  if ($lost.Count -gt 0) { Write-Output ("  warning: 仍有实例未关 " + (Format-SutList $lost)) }
 }
 
 if (-not $ok) { exit 1 }
@@ -109,9 +115,12 @@ if (($mcpOut -join "`n") -notmatch "MCP_PAINT_PASS") {
 }
 
 Start-Sleep -Milliseconds 300
-if (Get-Process -Id $appPid -ErrorAction SilentlyContinue) {
-  Write-Output "GATE_FAIL paint: paint process survived cleanup"
+$left = @(Get-SutLeftover $base)
+if ($left.Count -gt 0) {
+  $names = Format-SutList $left
+  [void](Clear-SutLeftover $base)
+  Write-Output "GATE_FAIL paint: leftover $names"
   exit 1
 }
-Write-Output "GATE_PASS paint: launch + capture(42) + locate(image) + click(OptionsButton) + diff(+2)"
+Write-Output "GATE_PASS paint: launch + capture(42) + locate(image) + click(OptionsButton) + diff(+2) leftover=0"
 exit 0

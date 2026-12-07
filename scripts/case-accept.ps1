@@ -8,6 +8,8 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+. "$PSScriptRoot/_sut.ps1"
+$null = Clear-NotepadState
 
 $bridge = "$root\native\uia_bridge\target\debug"
 $exe = "$root\_build\native\debug\build\cli\cli.exe"
@@ -27,9 +29,17 @@ Copy-Item "$bridge\uia_bridge.dll" -Destination (Split-Path -Parent $exe) -Force
 $posReport = "$outDir\positive.txt"
 $negReport = "$outDir\negative.txt"
 
+# 上一轮的报告必须先删：`cli case` 解析失败时压根不写报告，留着旧文件就会
+# 拿上一轮的 "passed=2" 蒙过判据（0.1.22 的 case 门禁就是这么假绿的）。
+Remove-Item -LiteralPath $posReport, $negReport -Force -ErrorAction SilentlyContinue
+
 Write-Output "=== 1/2 positive case (must PASS) ==="
 $r1 = cmd /c "set PATH=$bridge;%PATH% && `"$exe`" case cases\notepad_type.txt `"$posReport`" 2>&1"
 $r1 | Select-Object -Last 3 | ForEach-Object { Write-Output ("  " + $_) }
+if (($r1 -join "`n") -match "解析失败") {
+  Write-Output "GATE_FAIL case: positive case did not even parse"
+  exit 1
+}
 if (-not (Test-Path $posReport)) { Write-Output "GATE_FAIL case: positive report not written"; exit 1 }
 $p = Get-Content -LiteralPath $posReport -Raw
 if ($p -notmatch "passed=2 failed=0 uncertain=0") {

@@ -5,7 +5,7 @@ Suite Teardown    Close App
 *** Test Cases ***
 主要控件都能定位
     Launch App    notepad
-    FOR    ${v}    IN    无标题 - Notepad    文本编辑器    无标题. 未修改。    无标题. 未修改。    CloseButton    AddButton    File    Edit    View    标题    列表    加粗(Ctrl+B)    斜体(Ctrl+I)    删除线(Ctrl+Shift+X)    链接(Ctrl+K)    表    清除格式设置(Ctrl+空格)    RewriteDropDownButton    FREButton    AvatarButton
+    FOR    ${v}    IN    文本编辑器    soak 40. 已修改。    soak 40. 已修改。    AddButton    File    Edit    View    标题    列表    加粗(Ctrl+B)    斜体(Ctrl+I)    删除线(Ctrl+Shift+X)    链接(Ctrl+K)    表    清除格式设置(Ctrl+空格)    RewriteDropDownButton    FREButton    AvatarButton    SettingsButton
         Skip If Missing    automation_id=${v}
         Locate Should Hit    automation_id=${v}
     END
@@ -16,7 +16,7 @@ notepad text e2
     Locate Should Hit    name=文本编辑器
     Type Text    gp-notepad-e2
 
-notepad click e10
+notepad click e9
     Launch App    notepad
     Skip If Missing    automation_id=AddButton
     Locate Should Hit    automation_id=AddButton
@@ -24,7 +24,7 @@ notepad click e10
     Click Control    automation_id=AddButton
     Click Should Change Model
 
-notepad click e25
+notepad click e24
     Launch App    notepad
     Skip If Missing    automation_id=RewriteDropDownButton
     Locate Should Hit    automation_id=RewriteDropDownButton

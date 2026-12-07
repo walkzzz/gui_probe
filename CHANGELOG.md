@@ -9,6 +9,77 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.23] - 2026-12-07
+
+P14：收尾与绑定各自收成一个判据，不再分散在每条脚本里各写一遍。
+
+### 修复
+
+- 实例收尾漏（发版后发现桌面还留 2 个记事本）。根因是 `taskkill /PID <launcher>` 打错了对象：
+  WindowsApps 记事本的启动器和窗口进程不是同一个（实测 `gp_launch pid=25264` → `gp_close` 关的是 22480）。
+  顺带的第二个洞：`launchVerified` 每次失败尝试都新开一个实例且不回收，3 次重试留 3 个进程。
+- 绑定绑到输入法宿主（`InputSiteWindowClass`）：树里只有壳节点，`|Document|` 断言全挂。
+  `bind_window` 原来只是把宿主窗口的排序压低，候选集里只剩宿主时仍然中招；`desk-snap` 冷启动时
+  候选过滤 `new_pids.contains(pid) || !pre_hwnds.contains(hwnd)` 对新进程永远为假，只能空转到超时。
+- `cli case`（`cases/p9_forms.txt`）`click auto=AddButton` 目标未命中：绑定后立刻取树，窗口才刚出现，
+  只有 7 个壳节点。
+- 绑定落在"标签条"壳窗口：Windows 11 记事本把标签条做成独立顶层窗口（标题就叫 `记事本`），
+  真正的文档窗口叫 `无标题 - 记事本`。两个窗口同一个 pid，浅树一个 7 节点、一个 40+ 节点，
+  只按 pid/标题挑一个就会挑到壳 —— 这也是 `desk-snap` 冷启动 8–16 秒、"时好时坏"的一部分原因。
+- `case` 门禁是**假绿**：`cli case` 解析失败时压根不写报告，`case-accept.ps1` 拿上一轮的
+  `passed=2` 蒙过判据。0.1.22 的 19/19 里这一项就是假绿。现在先删旧报告、并显式判"解析失败"。
+- 用例文本按 `\n` 切行，CRLF 的 `\r` 会粘在最后一个 token 上：`expect same` 变成
+  `expect same\r`，于是"未知断言"，值比较也永远不等。现在每行先 `trim()` 再解析。
+
+### 新增
+
+- `bind::app_window_rank` 扩成 5 元组，新增 `rank_shell`（标题里有没有 ` - ` 应用名后缀）：
+  "像主窗口"这件事从此只有这一个定义，快捷键与轮询两条路都走它。「标签条壳」和「主窗口」
+  同 pid、同应用名，旧的 4 元组分不出来，于是稳定选中壳（浅树 7 节点）。
+  `bind_window` 增加 `skip` 参数：调用方试过、确认是壳的窗口不再参与候选。
+  捷径改为"优先含 ` - ` 的窗口；只剩壳就最多等 1500ms 看主窗口出现"（记事本冷启动实测 1–2s），
+  轮询分支同一条规则，等到 deadline 才退而求其次。**判据全是 Win32 字符串与窗口枚举，不碰 UIA** ——
+  曾经在这里用 UIA 量树判"树长没长出来"，跨进程 UIA 在窗口未响应时会永久阻塞，
+  实测把一次 `explore` 卡死 30 分钟（cli CPU 恒 0）。
+
+- `mcp/procs.mjs`：归属判定的唯一实现（`mark` / `ours` / `killPids` / `reclaim` / `describe` / `imageOf` / `alive`）。
+  刻意只用 `tasklist` / `taskkill`，不调 PowerShell —— 在 `/api/launch` 里插 PowerShell 快照会激活输入上下文，
+  面板用例随即绑到 `InputSiteWindowClass`（实测），换回 tasklist 后正常，`mark` 耗时 207ms。
+- `gp_close`：MCP 第 7 个工具，与 `gp_launch` 对称；`createSession` 暴露 `close()`。
+- `scripts/_sut.ps1`：PowerShell 侧的唯一归属判定（`Get-SutNames` / `Get-SutSnapshot` / `Get-SutLeftover` /
+  `Format-SutList` / `Clear-SutLeftover`），九个验收脚本 dot-source 它并在收尾与结尾判 `leftover=0`。
+- `scripts/_sut.ps1` 的 `Clear-NotepadState`：收尾的**另一半**。收尾只关进程还不够 ——
+  记事本把"未保存的标签"存进 `%LOCALAPPDATA%\Packages\Microsoft.WindowsNotepad_*\LocalState\TabState`
+  与 `WindowState`，一个标签两个文件，kill 掉也不会清。跑了几百轮用例后这里积了 **462 个文件**，
+  记事本启动要挨个恢复，于是冷启动 1–2s 变成 8–16s，并且会把上一轮的 `*gp-gen-1` 内容带回下一轮
+  （标题带 `*`，UIA 树形态随之变化 —— 这是门禁里 `replay` 段偶发卡死的诱因）。
+  现在只在**开实例之前**清（prologue），不在收尾清：收尾清会把用户自己没保存的标签一起扬了。
+- `native/uia_bridge`：`is_host_window`（类名含 `inputsite` / `msctf` / `ime`）在候选里硬排除；
+  `pick_app_window` + `app_window_rank` 统一"什么叫主窗口"；`gp_bind_window` 成功即记 `ctx.bound_pid`，
+  经 `gp_bound_pid()` 导出，MoonBit 侧 `Session::bound_pid()` 可读。
+- `cli desk-launch` 输出改为 `OK pid=<窗口pid> root=... launcher=<launcher pid>` —— 两个 pid 分开写，
+  免得收尾时再猜。
+- `cli/main.mbt` 的 `bind_real()`：简化为**直接一次 `session.bind`**，不重试、不加探针。
+  wire 上只能有一次 `bind` —— 录制/回放要求调用序列严格一致，多一次 `tree` 探针或循环 `bind`
+  都会让 `replay-accept` 的 `wire identical` 比对错位（实测两种错法：`op=tree 第 2 个参数不符`、
+  `期望 op=bind，实际 op=release`）。所有等待都留在 Rust 的 `bind.rs` 里。
+  `cmd_explore` / `cmd_case` / `cmd_gen` / `cmd_cover` / `cmd_desk_launch` / `cmd_desk_snap` 六处走它。
+- `desktop/server.mjs`：`/api/close` + `closeOwned()` + SIGINT/SIGTERM/SIGHUP/SIGBREAK/exit 钩子；
+  `/api/capture` 若 `nodes<5` 重采一次（最多 2 次）。
+- `tests/site/desktop.config.mjs`：`timeout` 120s、`expect.timeout` 30s（真应用冷启动 5–12s，
+  10s 默认等待会偶发红）。
+
+### 变更
+
+- `mcp/smoke.mjs`、`http-smoke.mjs`、`paint-smoke.mjs`、`form.mjs` 四处 finally 改调 `gp_close`，
+  失败才 fallback `taskkill /T /F`。
+- `mcp/http.mjs`：`DELETE`、空闲回收、SIGINT/SIGTERM 三处都走 `close()`。
+
+### 约定
+
+- `cli` 的 `case` / `desk-launch` / `explore` **不负责关实例**：它不知道这个实例是谁开的、该不该关。
+  收尾一律由调用方按归属判据做（`scripts/_sut.ps1` 或 `mcp/procs.mjs`），工具只报 `pid` 和 `launcher`。
+
 ## [0.1.22] - 2026-12-03
 
 P13i：图标按钮的内容靠**悬停提示**取（界面上只有一个图，名字里没有内容）。

@@ -43,6 +43,10 @@ pub struct Ctx {
     /// launch 之前的可见窗口快照。Win11 记事本会把新文档并入旧进程（新 HWND、旧 PID），
     /// 只按 pid 判定会漏掉这类"同一进程新窗口"，因此窗口也给一份快照。
     pub pre_hwnds: HashSet<isize>,
+    /// 最近一次 bind 选中的**窗口进程 pid**。和 launcher pid 常常不是一个：
+    /// 记事本是"启动器 + 真窗口"两段式，拿 launcher pid 去 snap/locate/click，
+    /// 每次都要重新猜窗口（慢 8–12s，还会猜错到输入法宿主）。
+    pub bound_pid: u32,
 }
 
 impl Ctx {
@@ -205,6 +209,7 @@ fn run(sta: bool, rx: Receiver<Job>) {
         err: String::new(),
         pre_pids: HashSet::new(),
         pre_hwnds: HashSet::new(),
+        bound_pid: 0,
     };
 
     for job in rx {

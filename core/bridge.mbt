@@ -13,6 +13,9 @@ pub struct Bridge {
   generation : () -> Int32
   launch : (String, String, String) -> Int32
   bind : (Int32, Int32) -> Int32
+  /// 最近一次 bind 选中的窗口进程 pid。launcher pid 与窗口 pid 常常不是一个，
+  /// 上层要用"窗口 pid"去做后续 snap/locate/click，否则每次都得重新猜窗口。
+  bound_pid : () -> Int32
   tree : (Int32, Int32, Int32) -> Bytes
   find : (Int32, String) -> Int32
   prop : (Int32, Int32) -> Bytes
@@ -38,6 +41,7 @@ pub fn Bridge::real() -> Bridge {
       gpw_launch(bytes_of(exe), bytes_of(args), bytes_of(wd))
     },
     bind: fn(pid, timeout) { gp_bind_window(pid, timeout) },
+    bound_pid: fn() { gp_bound_pid() },
     tree: fn(root, depth, hide) { gpw_tree(root, depth, hide) },
     find: fn(root, locator_json) { gpw_find(root, bytes_of(locator_json)) },
     prop: fn(r, code) { gpw_get_prop(r, code) },

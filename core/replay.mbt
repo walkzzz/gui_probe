@@ -100,6 +100,10 @@ pub fn Bridge::recording(inner : Bridge) -> (Bridge, Recorder) {
       rec.record("bind", "[" + arg_i(pid) + "," + arg_i(timeout) + "]", r.to_int(), "")
       r
     },
+    bound_pid: fn() {
+      // 只读查询，不进录制格式：回放时"窗口 pid 是几"由回放桥自己给（见 :400 那份）。
+      (inner.bound_pid)()
+    },
     tree: fn(root, depth, hide) {
       let out = (inner.tree)(root, depth, hide)
       let text = text_of(out)
@@ -403,6 +407,11 @@ pub fn Bridge::replay(lines : Array[ReplayLine]) -> (Bridge, ReplayState) {
     launch: fn(exe, args, wd) { answer_i("launch", [exe, args, wd]) },
     bind: fn(pid, timeout) {
       answer_i("bind", [pid.to_string(), timeout.to_string()])
+    },
+    bound_pid: fn() {
+      // 回放里没有真实进程，返回 0 = "不知道"；调用方按 launcher pid 回落。
+      // 不能在这里 answer_i 去消费录制——录制里没有这一条，会把后面的序号全错位。
+      0
     },
     tree: fn(root, depth, hide) {
       answer_b("tree", [

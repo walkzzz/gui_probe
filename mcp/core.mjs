@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { mark, reclaim, describe } from "./procs.mjs";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CLI = join(ROOT, "_build", "native", "debug", "build", "cli", "cli.exe");
@@ -129,11 +130,23 @@ export const TOOLS = [
     description: "返回 gui-probe 当前版本（读 moon.mod）。",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
+  {
+    name: "gp_close",
+    description:
+      "关闭 gp_launch 在本会话里启动的实例（与 gp_launch 对称）。按归属判——启动前快照之外、"
+      + "之后起来的进程；不按 launch 返回的 pid（那是启动器，记事本/画图的窗口归属另一个进程）。"
+      + "返回 closed / left 摘要；left 非空说明没关掉，调用方应当当成失败处理。",
+    inputSchema: {
+      type: "object",
+      properties: { pid: { type: "number", description: "可选；没有归属记录时按此 pid 尽力关闭" } },
+      additionalProperties: false,
+    },
+  },
 ];
 
 /// 一个会话 = 一份 pid + 采集序号。stdio 一个进程一个，HTTP 一个 session id 一个。
 export function createSession() {
-  const state = { pid: 0, capSeq: 0 };
+  const state = { pid: 0, capSeq: 0, owned: null };
 
   function snap(pid, tag) {
     state.capSeq += 1;
@@ -150,6 +163,9 @@ export function createSession() {
     return Number(m[1]);
   }
 
+  // 应用名 → 进程镜像名。收尾按镜像名找归属，不按 launch 返回的 pid（那是启动器，可能立刻退出）。
+  const IMAGE = { notepad: "notepad", paint: "mspaint" };
+
   function captureMarker(pid, app) {
     const marker = app === "paint" ? "|MSPaintApp|" : "|Document|";
     try {
@@ -160,18 +176,34 @@ export function createSession() {
     }
   }
 
+  /** 无论成功失败，把自己这一轮开的进程收干净。返回摘要给日志用。 */
+  function reclaimOwned() {
+    if (!state.owned) return "closed=0 left=0 (nothing-owned)";
+    const r = reclaim(state.owned.image, state.owned.base);
+    if (r.left.length > 0) log(`reclaim 未能关闭 ${r.left.join(",")}`);
+    state.owned = null;
+    state.pid = 0;
+    return describe(r);
+  }
+
   function launchVerified(app) {
+    const image = IMAGE[app] || IMAGE.notepad;
+    const base = mark(image);
     let lastPid = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
       const pid = launchOnce(app);
       lastPid = pid;
+      state.owned = { image, base };
       for (let i = 0; i < 5; i++) {
         sleepSync(300);
         const c = captureMarker(pid, app);
         if (c) return { pid, cap: c };
       }
-      log(`launch attempt ${attempt + 1} pid=${pid} 采不到 ${app} 的标志节点，重来`);
+      // 关键：这次尝试采不到标志节点，就把这次开的收掉再重试。
+      // 以前这里是直接重开——失败两次就是两个进程，最后一个 pid 还未必是窗口进程。
+      log(`launch attempt ${attempt + 1} pid=${pid} 采不到 ${app} 的标志节点，收掉后重来（${reclaimOwned()}）`);
     }
+    reclaimOwned();
     throw new Error(`连续 3 次 launch 都没拿到有效的窗口（最后 pid=${lastPid}）`);
   }
 
@@ -185,6 +217,15 @@ export function createSession() {
       return textResult({ pid, nodes: Number(nodes) });
     }
     if (name === "gp_version") return textResult({ version: VERSION });
+    if (name === "gp_close") {
+      // 与 gp_launch 对称：关掉"本会话开的那一个"。没有归属记录时按 pid 尽力关（不猜进程名）。
+      const summary = reclaimOwned();
+      const pidArg = Number(args.pid || 0);
+      if (pidArg > 0) {
+        spawnSync("taskkill", ["/PID", String(pidArg), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+      }
+      return textResult({ closed: summary });
+    }
 
     const pid = Number(args.pid || state.pid);
     if (!pid) throw new Error("缺少 pid：先调用 gp_launch");
@@ -233,7 +274,16 @@ export function createSession() {
     throw new Error(`未知工具：${name}`);
   }
 
-  return { call, get pid() { return state.pid; } };
+  return {
+    call,
+    get pid() { return state.pid; },
+    /** 会话销毁时自动收尾（HTTP 的 DELETE / 空闲回收 / stdio 退出都走这里）。 */
+    close() {
+      const summary = reclaimOwned();
+      if (/left=[1-9]/.test(summary)) log(`session close 未能收干净：${summary}`);
+      return summary;
+    },
+  };
 }
 
 export function initializeResult() {

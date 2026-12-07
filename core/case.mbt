@@ -238,9 +238,12 @@ pub fn parse_case(text : String) -> Result[Case, String] {
   let mut ln = 0
   for raw in text.split("\n") {
     ln = ln + 1
-    let code = match raw.split_once("#") {
+    // CRLF 的 `\r` 会粘在最后一个 token 上：`expect same` 变成 `expect same\r`，
+    // 认不出断言、值比较也永远不等。按行去掉首尾空白（含 `\r`）再解析。
+    let line = raw.trim()
+    let code = match line.split_once("#") {
       Some((head, _)) => head.to_owned()
-      None => raw.to_owned()
+      None => line.to_owned()
     }
     let tokens = tokenize(code)
     if tokens.is_empty() {

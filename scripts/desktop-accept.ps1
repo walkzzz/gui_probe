@@ -46,6 +46,9 @@ if (-not (Test-Path "$bridge\uia_bridge.dll")) {
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
 New-Item -ItemType Directory -Force -Path "$root\draft\desktop" | Out-Null
 Set-Content -LiteralPath $audit -Value "" -Encoding utf8NoBOM
+. "$PSScriptRoot/_sut.ps1"
+$null = Clear-NotepadState
+$sutBase = Get-SutSnapshot
 
 $env:GP_PORT = "$port"
 $env:GP_TOKEN = $token
@@ -60,6 +63,10 @@ function Stop-Server {
   if ($proc -and -not $proc.HasExited) {
     Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
   }
+  # Windows 上 Stop-Process 是 TerminateProcess，后端的 exit 钩子跑不到，窗口会留下。
+  # 所以在 PowerShell 这侧按基线兜一层——这才是硬保障。
+  $lost = @(Clear-SutLeftover $sutBase)
+  if ($lost.Count -gt 0) { Write-Output ("  warning: 后端退出后仍有实例 " + (Format-SutList $lost)) }
 }
 
 try {
@@ -147,7 +154,19 @@ try {
 }
 finally {
   Pop-Location
+  # Playwright 的 webServer 是被它自己强杀的，后端的退出钩子跑不到，面板点"启动"开的记事本
+  # 就会留在桌面上。收尾在 PowerShell 这侧按基线兜（_sut.ps1 是唯一判据）。
+$null = Clear-NotepadState
+  [void](Clear-SutLeftover $sutBase)
 }
 
-Write-Output "GATE_PASS desktop: HTTP security + capture/diff + panel click-through"
+$left = @(Get-SutLeftover $sutBase)
+if ($left.Count -gt 0) {
+  $names = Format-SutList $left
+  [void](Clear-SutLeftover $sutBase)
+  Write-Output "GATE_FAIL desktop: leftover $names"
+  exit 1
+}
+
+Write-Output "GATE_PASS desktop: HTTP security + capture/diff + panel click-through leftover=0"
 exit 0

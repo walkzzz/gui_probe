@@ -16,6 +16,8 @@ extern "C" fn gp_generation() -> Int32 = "gp_generation"
 
 extern "C" fn gp_bind_window(launcher_pid : Int32, timeout_ms : Int32) -> Int32 = "gp_bind_window"
 
+extern "C" fn gp_bound_pid() -> Int32 = "gp_bound_pid"
+
 extern "C" fn gp_release(r : Int32) -> Unit = "gp_release"
 
 extern "C" fn gp_live_handles() -> Int32 = "gp_live_handles"

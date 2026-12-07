@@ -20,24 +20,16 @@ def probe():
 
 INVENTORY = [
     {
-        "value": "无标题 - Notepad",
-        "kind": "name"
-    },
-    {
         "value": "文本编辑器",
         "kind": "name"
     },
     {
-        "value": "无标题. 未修改。",
+        "value": "soak 40. 已修改。",
         "kind": "name"
     },
     {
-        "value": "无标题. 未修改。",
+        "value": "soak 40. 已修改。",
         "kind": "name"
-    },
-    {
-        "value": "CloseButton",
-        "kind": "automation_id"
     },
     {
         "value": "AddButton",
@@ -98,6 +90,10 @@ INVENTORY = [
     {
         "value": "AvatarButton",
         "kind": "automation_id"
+    },
+    {
+        "value": "SettingsButton",
+        "kind": "automation_id"
     }
 ]
 
@@ -118,14 +114,14 @@ def test_text_e2(probe):
     probe.type_text("gp-notepad-e2")
     assert probe.snap("after").text.count("gp-notepad-e2") >= 1
 
-def test_click_e10(probe):
+def test_click_e9(probe):
     if probe.locate_count(auto="AddButton") != 1:
         pytest.skip("状态相关控件，当前实例不存在")
     before = probe.snap('before')
     d = probe.click_verified(before, auto="AddButton")
     assert d["added"] + d["removed"] + d["changed"] >= 1, d
 
-def test_click_e25(probe):
+def test_click_e24(probe):
     if probe.locate_count(auto="RewriteDropDownButton") != 1:
         pytest.skip("状态相关控件，当前实例不存在")
     before = probe.snap('before')

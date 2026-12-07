@@ -130,6 +130,12 @@ pub fn Bridge::fake(trees : Array[String]) -> (Bridge, FakeState) {
       st.calls_log.push("bind")
       st.bound_ref
     },
+    bound_pid: fn() {
+      // 假桥里"窗口 pid"就等于 launch 的 pid：真实世界那两者会分叉，那是桥的事，
+      // 上面的用例不该因为这一点改写法。
+      st.calls_log.push("bound_pid")
+      st.launched_pid
+    },
     tree: fn(root, depth, hide) {
       ignore((root, depth, hide))
       st.calls_log.push("tree")
