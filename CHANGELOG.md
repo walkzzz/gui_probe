@@ -9,6 +9,17 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.30] - 2026-12-07
+
+P21：变更影响选层——改一行文档不该等 20 分钟。
+
+- 新增 `scripts/test-affected.ps1`：按改动文件给出该跑哪一段，`-Run` 才真跑。改文档只跑 `static`（8 秒），改生成器 `product:<n>:suite`（重生成不重采），改采集层 / 交互底层 / 产品档案才 `product:<n>:full`（必须重采）。
+- 规则表是显式的（glob → 段 → 理由），`-List` 可查；**认不出就全量**，宁可多跑不可漏跑。改动清单取 `git status --porcelain`（含未跟踪），`-Base` 可指定参考点，`-Files` 可手动指定（逗号分隔）。
+- 输出：`CHANGED n` 逐条列出改动与命中的理由 → `PLAN steps=…` → `PLAN_EST`（60 秒以下用秒表示，不显示"0 分钟"）→ `-Run` 时逐段 `STEP_PASS/STEP_FAIL`，末行 `AFFECTED_PASS|FAIL`。退出码 0 / 1 / 3（git 不可用）。
+- 脚本自身踩到两个已记录的坑，都就地修了：① `Invoke-Step ... | Out-Null` 把函数内所有输出吞掉，`-Run` 看着像跑过其实一行没打；② `& cmd | Select-Object -First N` 会把 `$LASTEXITCODE` 取错，改成先接住输出再截断。
+- 工具崩掉时不再甩栈：`&` 调用包 try/catch，报 `STEP_FAIL metric exit=127` 并以 `AFFECTED_FAIL` 退出。
+- 实测：`README.md` → `static`（8 秒，四段全 PASS）；`tools/pages.py` → `product:cad:full`；`tools/testpoints.py` → `product:cad:suite`；`README.md,tools/pages.py` 混跑 → `static,product:cad:full`；未知文件 → 全量六段；`-Files` 给不存在的 python → `STEP_FAIL metric exit=127` + `AFFECTED_FAIL` exit 1。
+
 ## [0.1.29] - 2026-12-07
 
 P20：缺陷严重度——同一份台账里，10 条轻微和 1 条阻断不该等重。
