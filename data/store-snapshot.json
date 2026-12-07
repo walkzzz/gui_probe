@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "exported_at": "2026-12-07T12:34:09Z",
+  "exported_at": "2026-12-07T14:31:52Z",
   "db": "data/gui_probe.db",
   "counts": {
-    "runs": 52,
-    "gates": 530,
-    "artifacts": 183
+    "runs": 53,
+    "gates": 539,
+    "artifacts": 187
   },
   "runs": [
     {
@@ -731,6 +731,20 @@
       "host": "CHINAMI-LICJBPU",
       "started_at": "2026-12-07T20:34:09+08:00",
       "finished_at": "2026-12-07T20:34:09+08:00",
+      "status": "pass",
+      "total": 0,
+      "passed": 0,
+      "summary": "release-ready: 9 gates, 0 failed"
+    },
+    {
+      "id": 53,
+      "run_uid": "20261207T223152-release-ready-80b86af",
+      "stage": "release-ready",
+      "git_commit": "80b86af",
+      "git_dirty": 1,
+      "host": "CHINAMI-LICJBPU",
+      "started_at": "2026-12-07T22:31:52+08:00",
+      "finished_at": "2026-12-07T22:31:52+08:00",
       "status": "pass",
       "total": 0,
       "passed": 0,
@@ -4447,6 +4461,69 @@
       "passed": 1,
       "detail": "",
       "ts": "2026-12-07T20:34:09+08:00"
+    },
+    {
+      "run_id": 53,
+      "name": "deny-warn",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-07T22:31:52+08:00"
+    },
+    {
+      "run_id": 53,
+      "name": "version",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-07T22:31:52+08:00"
+    },
+    {
+      "run_id": 53,
+      "name": "sleep",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-07T22:31:52+08:00"
+    },
+    {
+      "run_id": 53,
+      "name": "md-links",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-07T22:31:52+08:00"
+    },
+    {
+      "run_id": 53,
+      "name": "bridge",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-07T22:31:52+08:00"
+    },
+    {
+      "run_id": 53,
+      "name": "tests",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-07T22:31:52+08:00"
+    },
+    {
+      "run_id": 53,
+      "name": "coverage",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-07T22:31:52+08:00"
+    },
+    {
+      "run_id": 53,
+      "name": "site",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-07T22:31:52+08:00"
+    },
+    {
+      "run_id": 53,
+      "name": "replay",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-07T22:31:52+08:00"
     }
   ],
   "artifacts": [
@@ -5913,6 +5990,38 @@
       "bytes": 3108,
       "sha256": "47d31421f6675fa766b980bae7930e494d301c59d305d68866c502df5e9f8fc0",
       "created_at": "2026-12-07T20:34:09+08:00"
+    },
+    {
+      "run_id": 53,
+      "kind": "wire",
+      "path": "draft/_gates/coverage.txt",
+      "bytes": 434,
+      "sha256": "1d8d9d9d09c948933e929363b97f7aba93c3dc0c571ee8fcd52b2a0e0b1633cd",
+      "created_at": "2026-12-07T22:31:52+08:00"
+    },
+    {
+      "run_id": 53,
+      "kind": "report",
+      "path": "tests/golden/p0-report.json",
+      "bytes": 1262,
+      "sha256": "d3c97766d7f54aaab146c880b4c6f9a0d1f096f403bd88ff06722a7150d5c348",
+      "created_at": "2026-12-07T22:31:52+08:00"
+    },
+    {
+      "run_id": 53,
+      "kind": "wire",
+      "path": "draft/_p1/compare/run_a.txt",
+      "bytes": 3108,
+      "sha256": "47d31421f6675fa766b980bae7930e494d301c59d305d68866c502df5e9f8fc0",
+      "created_at": "2026-12-07T22:31:52+08:00"
+    },
+    {
+      "run_id": 53,
+      "kind": "wire",
+      "path": "draft/_p1/compare/run_b.txt",
+      "bytes": 3108,
+      "sha256": "47d31421f6675fa766b980bae7930e494d301c59d305d68866c502df5e9f8fc0",
+      "created_at": "2026-12-07T22:31:52+08:00"
     }
   ]
 }

@@ -23,5 +23,19 @@
   "deny": [
     "签名", "账户", "账号", "设置", "帮助",
     "Signature", "Account", "Settings", "Help"
-  ]
+  ],
+  "severity": {
+    "defaults": {
+      "contract": "blocker",
+      "generated": "major",
+      "product": "major",
+      "other": "minor"
+    },
+    "rules": [
+      {"match": "*test_tab_reachable*", "severity": "blocker", "why": "切页不通，整个功能区都进不去，用户直接卡住"},
+      {"match": "*test_sub_panel_opens*", "severity": "major", "why": "下拉打不开，功能还能用但少了入口"},
+      {"match": "*test_page_fingerprint*", "severity": "minor", "why": "结构签名漂移，是采集层健康度，不直接影响用户操作"},
+      {"match": "*search*", "severity": "minor", "why": "居中模态被裁是已知限制，不代表产品坏"}
+    ]
+  }
 }

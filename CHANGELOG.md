@@ -9,6 +9,18 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.29] - 2026-12-07
+
+P20：缺陷严重度——同一份台账里，10 条轻微和 1 条阻断不该等重。
+
+- `targets/<n>.json` 新增可选 `severity` 段：`defaults` 按层给默认（contract→blocker、generated/product→major、other→minor），`rules` 按用例名 glob 覆盖。
+- `tools/quality.py`：新增 `--target`（读 `targets/<n>.json` 的 severity 段）与 `classify_severity`。规则命中顺序是"具体规则 → 层默认 → unrated"，**判不出来写 `unrated`，不编一个 minor**：严重度问的是"放过它会怎样"，那是业务判断，脚本只认得规则表。
+- 输出：`QUALITY_DEFECTS … | severity: blocker=1 major=2`；`QUALITY_TOP` 只排产品侧前三条（`infra` 的红不抢在真缺陷前面）；台账里出现 `unrated` 的产品缺陷时多一行 `QUALITY_NOTE` 提示去补规则。trend 行加 `defects_open_severity`。
+- `scripts/test-product.ps1`：`Report-Quality` 把 `-Target` 传下去，产品全量自动带 severity。
+- `severity_locked` 与 `kind_locked` 同一套：人工钉死，脚本不再覆盖。
+- CAD 规则示范：切页不通 `blocker`、下拉打不开 `major`、结构签名漂移 `minor`、`search-btn` 居中模态被裁 `minor`（已知限制，不是产品坏）。
+- 实测：三条合成失败（切页 / 下拉 / 普通断言）→ `blocker=1 major=2`，`QUALITY_TOP` 首条是切页那条；同批用不存在的 target 跑 → `severity: unrated=3` + 补规则提示；D-001..003 回填成 `major`（下拉打不开）。
+
 ## [0.1.28] - 2026-12-07
 
 P19：缺陷台账分桶——把"测试系统自己不稳"从产品缺陷里摘出去。

@@ -115,7 +115,7 @@ $junit = ""
 # 只喂本轮报告：目录里还躺着上一轮的 xml，扫目录会把两次运行混成一个通过率。
 function Report-Quality {
   if (-not $junit -or -not (Test-Path $junit)) { return }
-  $qOut = (& $python "$root\tools\quality.py" --junit $junit --assets $pagesDir --leftover 0 2>&1 | Out-String)
+  $qOut = (& $python "$root\tools\quality.py" --junit $junit --assets $pagesDir --target $Target --leftover 0 2>&1 | Out-String)
   foreach ($ln in ($qOut.Trim() -split "`n")) {
     if ($ln -match "^(QUALITY|QUALITY_|STATE|STATE_)") { Write-Output ("  " + $ln.Trim()) }
   }

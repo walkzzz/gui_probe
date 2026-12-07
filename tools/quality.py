@@ -8,12 +8,14 @@
 3. 跟上一轮比，通过率 / 时长 / 覆盖 / 残留 往哪走了。
 
 末行固定：QUALITY tests=N pass=N fail=N layers=... defects_new=N defects_open=N
-有失败时再加一行 QUALITY_DEFECTS open=N product=P infra=I [unclassified=U]
+有失败时再加一行 QUALITY_DEFECTS open=N product=P infra=I [unclassified=U] | severity: ...
 （infra 是测试系统自身不稳，不算产品缺陷；判不出来写 unclassified，不兜底 product）
+severity 只用来排"先看哪条"，由 targets/<n>.json 的 severity 段决定；没规则就 unrated
 """
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import hashlib
 import json
 import re
@@ -106,6 +108,13 @@ KIND_PRODUCT = "product"
 KIND_INFRA = "test-infra"
 KIND_UNKNOWN = "unclassified"
 
+# 严重度：只用于"先看哪条"，不参与通过率。顺序常量给排序用。
+SEV_BLOCKER = "blocker"
+SEV_MAJOR = "major"
+SEV_MINOR = "minor"
+SEV_UNRATED = "unrated"
+SEV_ORDER = {SEV_UNRATED: 0, SEV_MINOR: 1, SEV_MAJOR: 2, SEV_BLOCKER: 3}
+
 
 def _short_id(tid: str) -> str:
     """`a.b.c::name` → `c::name`。台账存短名（人读得懂），f 统计存全名（不撞车）。"""
@@ -130,8 +139,50 @@ def classify_kind(test: str, message: str, flaky: set[str]) -> tuple[str, str]:
     return KIND_PRODUCT, "稳定复现，非基础设施特征"
 
 
+def load_severity_rules(target: str | None) -> dict | None:
+    """从 targets/<n>.json 的 severity 段读规则。没有就返回 None —— 不猜。
+
+    规则长这样（只写规则，不写结论）：
+      {
+        "defaults": {"contract": "blocker", "generated": "major",
+                     "product": "major", "other": "minor"},
+        "rules": [{"match": "*sub_panel*", "severity": "major", "why": "面板展开是主路径"}]
+      }
+    """
+    if not target:
+        return None
+    p = Path("targets") / f"{target}.json"
+    if not p.exists():
+        return None
+    try:
+        cfg = json.loads(p.read_text(encoding="utf-8")).get("severity")
+    except json.JSONDecodeError:
+        return None
+    return cfg if isinstance(cfg, dict) else None
+
+
+def classify_severity(test: str, layer: str, rules: dict | None) -> tuple[str, str]:
+    """按显式规则判严重度，判不出写 unrated。
+
+    为什么不用"失败多就严重"这类推断：严重度问的是"放过它会怎样"，那是业务判断，
+    脚本只认得规则表。编不出来就写 unrated——比编一个 minor 更诚实。
+    """
+    if not rules:
+        return SEV_UNRATED, "未配置 severity 规则"
+    for r in rules.get("rules") or []:
+        pat = (r.get("match") or "").lower()
+        if pat and fnmatch.fnmatch(test.lower(), pat):
+            sev = r.get("severity") or SEV_UNRATED
+            return sev, r.get("why") or f"命中规则 {pat}"
+    d = (rules.get("defaults") or {}).get(layer)
+    if d:
+        return d, f"按 {layer} 层默认"
+    return SEV_UNRATED, f"无规则、{layer} 层无默认"
+
+
 def update_defects(cases: list[dict], ledger_path: Path, now: str,
-                   flaky: set[str] | None = None) -> dict:
+                   flaky: set[str] | None = None,
+                   sev_rules: dict | None = None) -> dict:
     """缺陷台账：同一指纹只占一条，记首末次、次数、状态迁移。
 
     状态机（就这三个，够用且能查）：
@@ -183,6 +234,10 @@ def update_defects(cases: list[dict], ledger_path: Path, now: str,
                 ks = d.setdefault("kinds_seen", [])
                 if k not in ks:
                     ks.append(k)
+            # severity 同样每轮重判（规则表会改），人工钉过的不动。
+            if not d.get("severity_locked"):
+                sv, swhy = classify_severity(d["test"], c["layer"], sev_rules)
+                d["severity"], d["severity_reason"] = sv, swhy
         elif c["status"] == "pass":
             seen_pass.add(fp)
 
@@ -203,13 +258,16 @@ def update_defects(cases: list[dict], ledger_path: Path, now: str,
     # 旧台账（0.1.27 之前）没有 kind：按同一套判据回填，判不出来就写 unclassified。
     # 不用 product 兜底——"不知道"混进"产品缺陷"就是又一次假绿。
     for d in defects.values():
-        if d.get("kind"):
-            continue
-        k, why = classify_kind(d.get("test", ""), d.get("signature", ""), flaky)
-        if k == KIND_PRODUCT and not (d.get("kinds_seen") or []):
-            d["kind"], d["kind_reason"] = KIND_UNKNOWN, "旧记录无 kind，且无 flaky 证据可判（可手工标 kind_locked）"
-        else:
-            d["kind"], d["kind_reason"] = k, why + "（回填）"
+        if not d.get("kind"):
+            k, why = classify_kind(d.get("test", ""), d.get("signature", ""), flaky)
+            if k == KIND_PRODUCT and not (d.get("kinds_seen") or []):
+                d["kind"], d["kind_reason"] = KIND_UNKNOWN, "旧记录无 kind，且无 flaky 证据可判（可手工标 kind_locked）"
+            else:
+                d["kind"], d["kind_reason"] = k, why + "（回填）"
+        # severity：缺就用当前规则表补；已有的话上面按轮重判过了
+        if not d.get("severity"):
+            sv, swhy = classify_severity(d.get("test", ""), d.get("layer", "other"), sev_rules)
+            d["severity"], d["severity_reason"] = sv, swhy
 
     ledger["defects"] = defects
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
@@ -285,6 +343,7 @@ def main() -> int:
     ap.add_argument("--cases-history", default="draft/reports/case-runs.jsonl",
                     help="逐用例结果历史，用来算不稳定用例率（同一条既过又挂）")
     ap.add_argument("--flaky-window", type=int, default=5, help="算 flaky 时回看几轮")
+    ap.add_argument("--target", default="", help="产品档案名（targets/<n>.json 里的 severity 段决定严重度）")
     a = ap.parse_args()
 
     reports = Path(a.reports)
@@ -318,12 +377,19 @@ def main() -> int:
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
     # 先算 f 再记缺陷：一条失败到底算产品问题还是测试系统问题，要拿 flaky 当判据。
     fl = flaky_stats(cases, Path(a.cases_history), now, a.flaky_window)
-    ledger = update_defects(cases, Path(a.ledger), now, set(fl["flaky"]))
+    sev_rules = load_severity_rules(a.target or None)
+    ledger = update_defects(cases, Path(a.ledger), now, set(fl["flaky"]), sev_rules)
     open_def = [d for d in ledger["defects"].values() if d["status"] in ("open", "reopened")]
     open_n = len(open_def)
     open_prod = sum(1 for d in open_def if d.get("kind") == KIND_PRODUCT)
     open_infra = sum(1 for d in open_def if d.get("kind") == KIND_INFRA)
     open_unk = open_n - open_prod - open_infra
+    sev_count = {k: 0 for k in SEV_ORDER}
+    for d in open_def:
+        sev_count[d.get("severity") or SEV_UNRATED] = sev_count.get(d.get("severity") or SEV_UNRATED, 0) + 1
+    # 只排产品侧：infra 的红不该抢在真缺陷前面
+    top = sorted([d for d in open_def if d.get("kind") == KIND_PRODUCT],
+                 key=lambda d: -SEV_ORDER.get(d.get("severity") or SEV_UNRATED, 0))[:3]
     new_n = sum(1 for d in ledger["defects"].values() if d["first_seen"] == now)
     new_prod = sum(1 for d in ledger["defects"].values()
                    if d["first_seen"] == now and d.get("kind") == KIND_PRODUCT)
@@ -350,6 +416,7 @@ def main() -> int:
         "leftover": a.leftover, "defects_open": open_n, "defects_new": new_n,
         "defects_open_product": open_prod, "defects_open_infra": open_infra,
         "defects_open_unclassified": open_unk,
+        "defects_open_severity": {k: v for k, v in sev_count.items() if v},
         "defects_new_product": new_prod,
         "reopened": re_n,
         "pass_rate": round(passed / total * 100, 1) if total else 0.0,
@@ -403,12 +470,22 @@ def main() -> int:
     if stat["product"]["n"] and stat["contract"]["n"] > stat["product"]["n"] * 3:
         print("QUALITY_NOTE 契约层用例数远超产品层：金字塔底部过重，产品行为可能没被真跑过")
     if failed:
+        sev_txt = " ".join(f"{k}={sev_count[k]}" for k in ("blocker", "major", "minor", "unrated")
+                           if sev_count.get(k))
         print(f"QUALITY_DEFECTS open={open_n} product={open_prod} infra={open_infra}"
               + (f" unclassified={open_unk}" if open_unk else "")
+              + (f" | severity: {sev_txt}" if sev_txt else "")
               + f"（明细见 {Path(a.ledger).name}，复发 {re_n} 条最该先看）")
     if open_infra:
         print(f"QUALITY_NOTE {open_infra} 条未修缺陷属 test-infra（测试系统自身不稳，"
               f"不算产品缺陷）；new 里 product={new_prod}/{new_n}")
+    for d in top:
+        if (d.get("severity") or SEV_UNRATED) == SEV_UNRATED:
+            continue
+        print(f"QUALITY_TOP {d['id']} {d['severity']} {d['test']}（{d.get('severity_reason', '')}）")
+    if sev_count.get(SEV_UNRATED) and open_prod:
+        print(f"QUALITY_NOTE {sev_count[SEV_UNRATED]} 条产品缺陷没有 severity："
+              f"targets/{(a.target or '<n>')}.json 的 severity 段没覆盖到，先补规则再谈优先级")
     return 0
 
 
