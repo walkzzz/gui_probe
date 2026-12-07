@@ -5,7 +5,7 @@ Suite Teardown    Close App
 *** Test Cases ***
 主要控件都能定位
     Launch App    paint
-    FOR    ${v}    IN    无标题 - 画图    文件    编辑    查看    保存    共享    撤消    重做    最近更新    登录    SettingsButton    OptionsButton    大小    不透明度    适应窗口大小    缩小    ZoomSliderControl    放大    最小化    还原
+    FOR    ${v}    IN    文件    编辑    查看    保存    共享    撤消    重做    最近更新    登录    SettingsButton    OptionsButton    大小    不透明度    适应窗口大小    缩小    ZoomSliderControl    放大    最小化    还原    关闭
         Skip If Missing    automation_id=${v}
         Locate Should Hit    automation_id=${v}
     END

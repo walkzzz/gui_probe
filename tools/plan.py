@@ -52,18 +52,78 @@ def area(b) -> int:
     return max(0, b[2] - b[0]) * max(0, b[3] - b[1])
 
 
-def build_points(app: str, nodes: list[dict], roles: dict[str, dict]) -> list[dict]:
+# 状态栏上的"字数 / 光标位置 / 已修改"随内容变，不随结构变。把它们当测试点或当成
+# "主要控件"的判据，每跑一次就多一条新断言、少一条旧断言：文档与骨架里全是噪音，
+# 也看不出结构到底变没变。实测 `gui-probe negative case. 已修改。` 就是这样混进 INVENTORY 的。
+VOLATILE_TEXT = [
+    re.compile(r"^\d+\s*个字符$"),
+    re.compile(r"^行\s*\d+，列\s*\d+$"),
+    re.compile(r"^第\s*\d+\s*行"),
+    # 状态栏那句 `<文档名>. 已修改。` / `无标题. 未修改。`：文档名与状态都是运行时事实。
+    re.compile(r"^.+[.。]\s*(已|未)(修改|保存)"),
+    re.compile(r"^(已|未)(修改|保存)$"),
+]
+
+
+def is_volatile(name: str) -> bool:
+    s = (name or "").strip()
+    return any(p.match(s) for p in VOLATILE_TEXT)
+
+
+# 顶层窗口标题 = `<文档名> - <应用名>`，文档名取决于这一刻开着什么（`*gp-gen-1`、`soak 40`…）。
+# 它是运行时状态，不是结构：不归一化的话，同一份代码每跑一次就生成一份新文档。
+_WINDOW_TITLE = re.compile(r"^(?:\*\s*)?(?P<doc>.+?)\s+-\s+(?P<tail>[^-]+)$")
+
+
+def stable_name(name: str, depth: int, doc: str = "") -> str:
+    """控件清单里展示用的名字：把"这一刻开着什么"换成占位符。
+
+    三处都会变，变的地方都不是结构：顶层标题里的文档名、标签页上的
+    `文档名. 已修改。`、状态栏的 `14 个字符`。
+    """
+    s = (name or "").strip()
+    if depth == 0:
+        m = _WINDOW_TITLE.match(s.lstrip("*").strip())
+        if m and len(s) > len(m.group("tail")) + 3:
+            return f"<文档> - {m.group('tail').strip()}"
+    if is_volatile(s):
+        return "<运行时状态>"
+    if doc and doc in s:
+        return s.replace(doc, "<文档>")
+    return s
+
+
+def unstable(name: str, doc: str = "") -> bool:
+    """这个名字能不能当定位器/断言目标：含文档名或状态就说明它会随运行变。"""
+    s = (name or "").strip()
+    if not s:
+        return False
+    return is_volatile(s) or bool(doc and doc in s)
+
+
+def doc_name_of(root_name: str) -> str:
+    """从顶层窗口标题里取出"这一刻开着的文档名"。取不到就返回空（不影响后续）。"""
+    s = (root_name or "").strip().lstrip("*").strip()
+    m = _WINDOW_TITLE.match(s)
+    return m.group("doc").strip() if m else ""
+
+
+def build_points(app: str, nodes: list[dict], roles: dict[str, dict], doc: str = "") -> list[dict]:
     points: list[dict] = []
     name_key = Counter((n["name"], n["control_type"]) for n in nodes if n.get("name"))
     auto_key = Counter(n["automation_id"] for n in nodes if n.get("automation_id"))
 
     def locator(n: dict) -> tuple[str, str, str, str]:
-        """返回 (kind, value, confidence, why)。"""
+        """返回 (kind, value, confidence, why)。
+
+        含文档名/运行状态的名字不能当定位器：`gp-state-probe. 已修改。` 下一轮就变了，
+        照它写出来的用例只会随机挂。这类名字直接退到 control_type（再由 verify 决定去留）。
+        """
         auto = n.get("automation_id") or ""
         if auto and auto_key[auto] == 1:
             return "automation_id", auto, "high", "automation_id 唯一"
         name = n.get("name") or ""
-        if name and name_key[(name, n["control_type"])] == 1:
+        if name and not unstable(name, doc) and name_key[(name, n["control_type"])] == 1:
             return "name", name, "medium", "按 name 唯一，改文案会失效"
         if auto:
             return "automation_id", auto, "medium", f"automation_id 重复 {auto_key[auto]} 次"
@@ -78,6 +138,12 @@ def build_points(app: str, nodes: list[dict], roles: dict[str, dict]) -> list[di
         name = n.get("name") or ""
         depth = n["depth"]
         kids = len(n.get("children") or [])
+
+        # 顶层窗口不是可测点。它的标题是 `*soak 40 - Notepad` 这类"这次跑的时候开着什么"，
+        # 写进文档就是"同一份代码每次生成都不一样"，提交里全是噪音；
+        # 而它"能被采到"这件事本身，已经由绑定成功证明了。
+        if depth == 0:
+            continue
 
         # 编辑区：写入 → 读回
         if role == "edit" or ctype == "Document":
@@ -117,7 +183,7 @@ def build_points(app: str, nodes: list[dict], roles: dict[str, dict]) -> list[di
                 "action": "click", "expect": "diff.added+removed+changed>=1",
                 "why": why,
             })
-        elif role == "text" and name:
+        elif role == "text" and name and not unstable(name, doc):
             points.append({
                 "id": rid, "ctype": ctype, "kind": "text_assert", "priority": "P2",
                 "target": {"kind": "name", "value": name, "confidence": "medium"},
@@ -146,21 +212,27 @@ def gaps(nodes: list[dict], points: list[dict]) -> list[str]:
     return out
 
 
-def render_md(app: str, nodes: list[dict], points: list[dict], gap_list: list[str], shot_line: str) -> str:
+def render_md(app: str, nodes: list[dict], points: list[dict], gap_list: list[str],
+              shot_line: str, origin: tuple[int, int] = (0, 0), doc: str = "") -> str:
     lines = [f"# {app} 测试计划（自动推理）", ""]
     lines.append(f"- 控件总数：{len(nodes)}")
     lines.append(f"- 可测点：{len(points)}（P0 {sum(1 for p in points if p['priority']=='P0')} / "
                  f"P1 {sum(1 for p in points if p['priority']=='P1')} / P2 {sum(1 for p in points if p['priority']=='P2')}）")
     lines.append(f"- 截图交叉校验：{shot_line or '未提供'}")
-    lines += ["", "## 控件清单", "", "| id | 角色 | 类型 | 名称 | automation_id | 框 |", "|---|---|---|---|---|---|"]
+    lines += ["", "## 控件清单", "",
+              "框是**相对窗口左上角**的偏移与尺寸（不是屏幕坐标）：窗口挪个位置不算结构变化，",
+              "只有布局真变了这里才会变。", "",
+              "| id | 角色 | 类型 | 名称 | automation_id | 框 |", "|---|---|---|---|---|---|"]
+    ox, oy = origin
     for n in sorted(nodes, key=lambda x: (x["depth"], x["id"])):
         b = n.get("bounds") or [0, 0, 0, 0]
-        lines.append(f"| {n['id']} | {n.get('role','?')} | {n['control_type']} | {n.get('name','')} | "
-                     f"{n.get('automation_id','')} | {b[0]},{b[1]},{b[2]-b[0]}x{b[3]-b[1]} |")
+        lines.append(f"| {n['id']} | {n.get('role','?')} | {n['control_type']} | "
+                     f"{stable_name(n.get('name',''), n['depth'], doc)} | "
+                     f"{n.get('automation_id','')} | {b[0]-ox},{b[1]-oy},{b[2]-b[0]}x{b[3]-b[1]} |")
     lines += ["", "## 建议用例", "", "| 优先级 | 目标 | 动作 | 断言 | 定位 |", "|---|---|---|---|---|"]
     for p in sorted(points, key=lambda x: (x["priority"], x["id"])):
         lines.append(f"| {p['priority']} | {p['id']} {p['kind']} | {p['action']} | {p['expect']} | "
-                     f"{p['target']['kind']}={p['target']['value']} ({p['target']['confidence']}) |")
+                     f"{p['target']['kind']}={stable_name(p['target']['value'], 1, doc)} ({p['target']['confidence']}) |")
     lines += ["", "## 覆盖缺口", ""]
     lines += [f"- {g}" for g in gap_list]
     lines += ["", "## 说明", "",
@@ -197,12 +269,19 @@ def executable(p: dict) -> bool:
 
 
 def inventory(points: list[dict]) -> list[dict]:
-    """Inventory 只断言"定位得到"，不做动作，所以允许 name 定位。"""
-    ok = [p for p in points if p.get("verified") is True]
+    """Inventory 只断言"定位得到"，不做动作，所以允许 name 定位。
+
+    但**运行时状态文案不算**（`xxx. 已修改。`、`7 个字符`）：它们每轮都在变，
+    当成"主要控件都在"的判据会让这条粗筛随机红，也会让生成的骨架每轮都不同。
+    """
+    def stable(p: dict) -> bool:
+        return not is_volatile(p["target"]["value"])
+
+    ok = [p for p in points if p.get("verified") is True and stable(p)]
     if ok:
         return [p for p in ok if p["target"]["kind"] in ("automation_id", "name")][:20]
     return [p for p in points if p["target"]["confidence"] == "high"
-            and p["target"]["kind"] == "automation_id"
+            and p["target"]["kind"] == "automation_id" and stable(p)
             and p.get("ctype") in INTERACTIVE_TYPES | {"Document"}][:20]
 
 
@@ -214,10 +293,11 @@ def locate_hits(pid: int, auto: str, name: str, ctype: str) -> int:
     return int(m.group(1)) if m else 0
 
 
-def verify(points: list[dict], pid: int) -> None:
+def verify(points: list[dict], pid: int, doc: str = "") -> None:
     """在真实例上逐个试定位：先 automation_id，再 name，最后 control_type。
 
     验证不过的点不生成用例——生成一堆必挂的"假用例"没有意义。
+    name 候选要先排掉随运行变的名字（含文档名 / 状态文案）。
     """
     for p in points:
         if p["kind"] not in ("click", "text", "group"):
@@ -226,7 +306,7 @@ def verify(points: list[dict], pid: int) -> None:
         cands = []
         if p["target"]["kind"] == "automation_id":
             cands.append(("automation_id", p["target"]["value"]))
-        if p.get("name"):
+        if p.get("name") and not unstable(p["name"], doc):
             cands.append(("name", p["name"]))
         cands.append(("control_type", p["ctype"]))
         for kind, value in cands:
@@ -325,15 +405,18 @@ def main() -> int:
         n["role"] = roles.get(n["id"], {}).get("role", "?")
         nodes.append(n)
 
-    points = build_points(a.app, nodes, roles)
+    doc = doc_name_of((raw.get("root") or {}).get("name") or "")
+    points = build_points(a.app, nodes, roles, doc)
     by_id = {n["id"]: n for n in nodes}
     for pt in points:
         pt["name"] = by_id[pt["id"]].get("name") or ""
     if a.pid:
-        verify(points, a.pid)
+        verify(points, a.pid, doc)
     gap_list = gaps(nodes, points)
 
-    Path(a.out_md).write_text(render_md(a.app, nodes, points, gap_list, a.shot_line), encoding="utf-8")
+    root_b = (raw.get("root") or {}).get("bounds") or [0, 0, 0, 0]
+    Path(a.out_md).write_text(render_md(a.app, nodes, points, gap_list, a.shot_line,
+                                        (root_b[0], root_b[1]), doc), encoding="utf-8")
     Path(a.out_json).write_text(json.dumps({"app": a.app, "nodes": len(nodes), "points": points,
                                             "gaps": gap_list}, ensure_ascii=False, indent=2), encoding="utf-8")
     if a.emit_pytest:

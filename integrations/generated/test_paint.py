@@ -20,10 +20,6 @@ def probe():
 
 INVENTORY = [
     {
-        "value": "无标题 - 画图",
-        "kind": "name"
-    },
-    {
         "value": "文件",
         "kind": "name"
     },
@@ -97,6 +93,10 @@ INVENTORY = [
     },
     {
         "value": "还原",
+        "kind": "name"
+    },
+    {
+        "value": "关闭",
         "kind": "name"
     }
 ]
