@@ -100,6 +100,7 @@ def build_points(pages: list[dict]) -> list[dict]:
             "nav": s["nav_auto"], "parent": parent.get("nav_auto", ""), "parent_slug": s["parent"],
             "ctl": ctl, "name": s["name"], "cls": s.get("entry_cls", ""),
             "nodes": s["nodes"], "parent_nodes": parent.get("nodes", 0),
+            "parent_body": parent.get("body", ""),
             "action": f"在「{parent.get('name', '根页面')}」里点开下拉「{ctl}」",
             "expect": "节点数增加（弹层出现）；再点一次回落",
             "why": "下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化",
@@ -214,7 +215,7 @@ def emit_pytest(app: str, exe: str, pages: list[dict], points: list[dict], ident
                         "body": next(t["body"] for t in p0 if t["nav"] == p["nav"])} for p in inv],
                       ensure_ascii=False, indent=4)
     togs = json.dumps([{"parent": p["parent"], "ctl": p["ctl"], "cls": p["cls"], "page": p["page"],
-                        "nodes": p.get("nodes", 0)} for p in tog],
+                        "nodes": p.get("nodes", 0), "body": p.get("parent_body", "")} for p in tog],
                       ensure_ascii=False, indent=4)
     pns = json.dumps([{"name": p["ctl"], "cls": p["nav"], "page": p["page"]} for p in panels],
                      ensure_ascii=False, indent=4)
@@ -325,8 +326,17 @@ def test_sub_panel_opens(probe, sub):
     状态栏那种浮层会把功能区整块换掉（节点反而变少）。拿"涨"当判据会误杀后者。
     """
     if sub["parent"]:  # 状态栏下拉在根页就有，功能区下拉要先回到父页
-        probe.press_escape(1)                  # 上一条用例的弹层先收掉，否则会挡住功能区的箭头
-        probe.click_at(_tree(probe, "parent"), auto=sub["parent"])
+        # 判据看页面标题（body），不看结构 diff：坐标点击常常只把窗口激活，diff 却因焦点变化
+        # 假装"成功"，于是后面的箭头在别的页里——只会报"定位不到"，看着像控件不存在。
+        body = sub.get("body", "")
+        for _ in range(3):
+            probe.press_escape(1)              # 上一条用例的弹层先收掉，否则会挡住功能区的箭头
+            probe.click_at(_tree(probe, "parent"), auto=sub["parent"])
+            if not body or _body(_tree(probe, "parent_ok").text) == body:
+                break
+        else:
+            raise AssertionError(("回父页失败", sub["parent"], body,
+                                  _body(_tree(probe, "parent_bad").text)))
     before = _tree(probe, "sub_before")
     before_sig = signature(before.text)
     opened = None

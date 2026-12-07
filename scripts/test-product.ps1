@@ -99,7 +99,7 @@ function Report-Quality {
   if (-not (Test-Path $junit)) { return }
   $qOut = (& $python "$root\tools\quality.py" --junit $junit --assets $pagesDir --leftover 0 2>&1 | Out-String)
   foreach ($ln in ($qOut.Trim() -split "`n")) {
-    if ($ln -match "^(QUALITY|QUALITY_)") { Write-Output ("  " + $ln.Trim()) }
+    if ($ln -match "^(QUALITY|QUALITY_|STATE|STATE_)") { Write-Output ("  " + $ln.Trim()) }
   }
 }
 
@@ -145,8 +145,14 @@ try {
   # 3) 跑套件：模块级实例，跑完 close；带 JUnit + HTML 报告，门禁能直接读
   $junit = "$reportDir\$Target-product.xml"
   $html = "$reportDir\$Target-product.html"
+  # 旧报告先删：报告存在、内容却是上一轮的，是门禁最好骗的一种假绿（`case` 踩过）。
+  Remove-Item -LiteralPath $junit, $html -Force -ErrorAction SilentlyContinue
+  $tRun = Get-Date
   $pyOut = (& $python -m pytest $suite -q -p no:cacheprovider `
       --junitxml $junit --html $html --self-contained-html 2>&1 | Out-String)
+  if (-not (Test-Path $junit) -or (Get-Item $junit).LastWriteTime -lt $tRun) {
+    Write-Output "PRODUCT_FAIL target=$Target stale-report"; Write-Output $pyOut; exit 1
+  }
   $lastLines = (($pyOut.Trim() -split "`n" | Select-Object -Last 2) -join " / ")
   Write-Output ("  " + $lastLines)
   if ($pyOut -notmatch "(\d+) passed") { Write-Output "PRODUCT_FAIL target=$Target pytest"; Write-Output $pyOut; exit 1 }

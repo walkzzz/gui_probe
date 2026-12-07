@@ -9,6 +9,17 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.26] - 2026-12-07
+
+P17：按《测试系统理论》补观测层，并把"采集漏了"从"重复页"里拆出来。
+
+- `tools/quality.py`：新增 `STATE` / `STATE_MISSING` 两行——状态向量 7 个分量给出可得值（p / τ / tfb / f），算不出的（cΔ / d / e）显式写 `n/a` 与原因，不用 0 冒充"健康"。逐用例结果落 `draft/reports/case-runs.jsonl`，`flaky_rate` 才有分母：近 5 轮里同一条用例既过又挂算不稳定，量的是噪声而不是缺陷。
+- `tools/pages.py`：`click_node` 判据从"click_at 的 diff"改成"结构签名 / 页面标题变了"，并各重试三次。原来"只把窗口激活"的点击会被当成功，没打开的下拉随后被 `dup` 判成"与根页重复的一页"——页数好看，点其实丢了。现在算未覆盖（`partial=true`），并在 `index.json` 的 `unopened` 里点名；下拉页签名等于父页时不再 `record`。
+- `scripts/test-product.ps1`：跑套件前删旧 junit/html，跑完校验报告 mtime 晚于本轮开始，否则报 `PRODUCT_FAIL stale-report`。
+- 新增 `docs/QUALITY-CONTROL.md`：四层模型 / 状态向量 / 七定律与本项目的对照，写清三个"口径不存在"的分量为什么不存在。
+- `docs/PROBE-PLAYBOOK.md`：假象清单补两条（"下拉采到了"实为没打开、偶发挂是顺序依赖）、症状表补两条（切页点击被吃、树还在上一页）。
+- 实测：CAD 全量 `PRODUCT_PASS target=cad passed=29 pages=24 points=29 leftover=0`，24 页 / 12 个功能区下拉全部采到真内容（`unopened=0`、`partial=false`），1189.9s。
+
 ## [0.1.25] - 2026-12-07
 
 P16：生成物里的"运行时状态"和"结构"分开，同一份代码不再每次生成一份新文档。

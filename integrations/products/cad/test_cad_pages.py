@@ -137,105 +137,120 @@ TOGGLES = [
         "ctl": "矩形 options",
         "cls": "rb-sm-arrow",
         "page": "开始 / 矩形 options",
-        "nodes": 159
+        "nodes": 159,
+        "body": "开始"
     },
     {
         "parent": "rbtab-home",
         "ctl": "修剪 options",
         "cls": "rb-sm-arrow",
         "page": "开始 / 修剪 options",
-        "nodes": 159
+        "nodes": 159,
+        "body": "开始"
     },
     {
         "parent": "rbtab-home",
         "ctl": "椭圆 options",
         "cls": "rb-sm-arrow",
         "page": "开始 / 椭圆 options",
-        "nodes": 160
+        "nodes": 160,
+        "body": "开始"
     },
     {
         "parent": "rbtab-home",
         "ctl": "圆角 options",
         "cls": "rb-sm-arrow",
         "page": "开始 / 圆角 options",
-        "nodes": 159
+        "nodes": 159,
+        "body": "开始"
     },
     {
         "parent": "rbtab-home",
         "ctl": "阵列 options",
         "cls": "rb-sm-arrow",
         "page": "开始 / 阵列 options",
-        "nodes": 159
+        "nodes": 159,
+        "body": "开始"
     },
     {
         "parent": "rbtab-home",
         "ctl": "圆 options",
         "cls": "rb-lg-arrow",
         "page": "开始 / 圆 options",
-        "nodes": 162
+        "nodes": 162,
+        "body": "开始"
     },
     {
         "parent": "rbtab-home",
         "ctl": "圆弧 options",
         "cls": "rb-lg-arrow",
         "page": "开始 / 圆弧 options",
-        "nodes": 161
+        "nodes": 161,
+        "body": "开始"
     },
     {
         "parent": "rbtab-home",
         "ctl": "文字 options",
         "cls": "rb-lg-arrow",
         "page": "开始 / 文字 options",
-        "nodes": 156
+        "nodes": 159,
+        "body": "开始"
     },
     {
         "parent": "rbtab-home",
         "ctl": "标注 options",
         "cls": "rb-lg-arrow",
         "page": "开始 / 标注 options",
-        "nodes": 156
+        "nodes": 163,
+        "body": "开始"
     },
     {
         "parent": "rbtab-home",
         "ctl": "测量 options",
         "cls": "rb-lg-arrow",
         "page": "开始 / 测量 options",
-        "nodes": 156
+        "nodes": 161,
+        "body": "开始"
     },
     {
         "parent": "rbtab-home",
         "ctl": "绘制",
         "cls": "rb-panel-title has-more",
         "page": "开始 / 绘制",
-        "nodes": 161
+        "nodes": 161,
+        "body": "开始"
     },
     {
         "parent": "rbtab-home",
         "ctl": "修改",
         "cls": "rb-panel-title has-more",
         "page": "开始 / 修改",
-        "nodes": 164
+        "nodes": 164,
+        "body": "开始"
     },
     {
         "parent": "",
         "ctl": "捕捉栅格设置",
         "cls": "sb-arrow",
         "page": "状态栏 / 捕捉栅格设置",
-        "nodes": 166
+        "nodes": 166,
+        "body": "开始"
     },
     {
         "parent": "",
         "ctl": "极轴追踪设置",
         "cls": "sb-arrow",
         "page": "状态栏 / 极轴追踪设置",
-        "nodes": 167
+        "nodes": 167,
+        "body": "开始"
     },
     {
         "parent": "",
         "ctl": "对象捕捉设置",
         "cls": "sb-arrow",
         "page": "状态栏 / 对象捕捉设置",
-        "nodes": 171
+        "nodes": 171,
+        "body": "开始"
     }
 ]
 PANELS = [
@@ -332,8 +347,17 @@ def test_sub_panel_opens(probe, sub):
     状态栏那种浮层会把功能区整块换掉（节点反而变少）。拿"涨"当判据会误杀后者。
     """
     if sub["parent"]:  # 状态栏下拉在根页就有，功能区下拉要先回到父页
-        probe.press_escape(1)                  # 上一条用例的弹层先收掉，否则会挡住功能区的箭头
-        probe.click_at(_tree(probe, "parent"), auto=sub["parent"])
+        # 判据看页面标题（body），不看结构 diff：坐标点击常常只把窗口激活，diff 却因焦点变化
+        # 假装"成功"，于是后面的箭头在别的页里——只会报"定位不到"，看着像控件不存在。
+        body = sub.get("body", "")
+        for _ in range(3):
+            probe.press_escape(1)              # 上一条用例的弹层先收掉，否则会挡住功能区的箭头
+            probe.click_at(_tree(probe, "parent"), auto=sub["parent"])
+            if not body or _body(_tree(probe, "parent_ok").text) == body:
+                break
+        else:
+            raise AssertionError(("回父页失败", sub["parent"], body,
+                                  _body(_tree(probe, "parent_bad").text)))
     before = _tree(probe, "sub_before")
     before_sig = signature(before.text)
     opened = None

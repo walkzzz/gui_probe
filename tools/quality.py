@@ -155,6 +155,60 @@ def update_defects(cases: list[dict], ledger_path: Path, now: str) -> dict:
     return ledger
 
 
+def _parse_ts(s: str) -> float | None:
+    try:
+        return time.mktime(time.strptime(s, "%Y-%m-%dT%H:%M:%S"))
+    except (ValueError, TypeError):
+        return None
+
+
+def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5) -> dict:
+    """不稳定用例率 f：同一条用例在最近几轮里既通过又失败。
+
+    这是"噪声"度量，不是"缺陷"度量。没有它，一次偶发点击失败会被记成一条新缺陷，
+    台账越涨越吓人，而真正稳定的红灯反而没人看（信噪比定律）。
+
+    逐用例结果必须落盘：只存汇总（通过率）就算不出 f —— 通过率从 100% 掉到 96%
+    既可能是"4 条新缺陷"，也可能是"1 条 flaky 跑了 4 次"，两者处置完全不同。
+    """
+    hist: list[dict] = []
+    if hist_path.exists():
+        for ln in hist_path.read_text(encoding="utf-8").splitlines():
+            if ln.strip():
+                try:
+                    hist.append(json.loads(ln))
+                except json.JSONDecodeError:
+                    pass
+    cur = {f"{c['classname']}::{c['name']}": c["status"] for c in cases}
+    hist.append({"ts": now, "results": cur})
+    hist = hist[-window:]
+    hist_path.parent.mkdir(parents=True, exist_ok=True)
+    hist_path.write_text("\n".join(json.dumps(h, ensure_ascii=False) for h in hist) + "\n",
+                         encoding="utf-8")
+
+    ids: set[str] = set()
+    for h in hist:
+        ids |= set(h.get("results") or {})
+    flaky = []
+    for tid in sorted(ids):
+        seen = {h["results"][tid] for h in hist if tid in (h.get("results") or {})}
+        seen.discard("skip")
+        if "pass" in seen and "fail" in seen:
+            flaky.append(tid)
+    return {"runs": len(hist), "cases": len(ids), "flaky": flaky,
+            "rate": round(len(flaky) / len(ids) * 100, 1) if ids else 0.0}
+
+
+def mttr_days(ledger: dict) -> float | None:
+    """平均修复时长：缺陷从首次记到 fixed 的天数。没有已修缺陷就是 None（不是 0）。"""
+    spans = []
+    for d in (ledger.get("defects") or {}).values():
+        a, b = _parse_ts(d.get("first_seen", "")), _parse_ts(d.get("fixed_at", ""))
+        if a and b and b >= a:
+            spans.append((b - a) / 86400.0)
+    return round(sum(spans) / len(spans), 2) if spans else None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--reports", default="draft/reports", help="JUnit XML 所在目录")
@@ -166,6 +220,9 @@ def main() -> int:
     ap.add_argument("--trend", default="draft/reports/quality-trend.jsonl")
     ap.add_argument("--ledger", default="draft/reports/defects.json")
     ap.add_argument("--no-append", action="store_true", help="只打印，不写趋势文件")
+    ap.add_argument("--cases-history", default="draft/reports/case-runs.jsonl",
+                    help="逐用例结果历史，用来算不稳定用例率（同一条既过又挂）")
+    ap.add_argument("--flaky-window", type=int, default=5, help="算 flaky 时回看几轮")
     a = ap.parse_args()
 
     reports = Path(a.reports)
@@ -213,6 +270,9 @@ def main() -> int:
             partial = data.get("partial")
             unopened = len(data.get("unopened") or [])
 
+    fl = flaky_stats(cases, Path(a.cases_history), now, a.flaky_window)
+    tau = mttr_days(ledger)
+
     row = {
         "ts": now, "tests": total, "pass": passed, "fail": failed, "skip": skipped,
         "duration_s": round(duration, 1),
@@ -221,6 +281,8 @@ def main() -> int:
         "leftover": a.leftover, "defects_open": open_n, "defects_new": new_n,
         "reopened": re_n,
         "pass_rate": round(passed / total * 100, 1) if total else 0.0,
+        "flaky_rate": fl["rate"], "flaky_cases": fl["flaky"], "flaky_runs": fl["runs"],
+        "mttr_days": tau,
     }
 
     prev = None
@@ -249,6 +311,18 @@ def main() -> int:
                 f"delta_dur={row['duration_s'] - prev.get('duration_s', 0.0):+.0f}s "
                 f"delta_rate={row['pass_rate'] - prev.get('pass_rate', 0.0):+.1f}pp")
     print(msg)
+
+    # 状态向量：能算的给数，算不出的显式写 n/a 并说清"为什么算不出"。
+    # 用 0 冒充"没有数据"是最坏的做法——0 会被读成"很健康"，而它其实只是没测。
+    def _v(x, unit=""):
+        return "n/a" if x is None else f"{x}{unit}"
+
+    print(f"STATE p={row['pass_rate']}% cΔ=n/a d=n/a e=n/a τ={_v(tau, 'd')} "
+          f"tfb={row['duration_s']}s f={row['flaky_rate']}%")
+    print("STATE_MISSING cΔ d e（cΔ 无行级覆盖映射；d 无统一代码量口径；e 无线上缺陷信号）")
+    if fl["flaky"]:
+        print(f"QUALITY_NOTE 不稳定用例 {len(fl['flaky'])} 条（近 {fl['runs']} 轮里既过又挂）："
+              + "、".join(fl["flaky"][:4]) + ("…" if len(fl["flaky"]) > 4 else ""))
 
     # 只看"该拦"的两种：契约层不该慢，产品层不该倒挂
     slow_contract = stat["contract"]["t"]

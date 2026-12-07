@@ -154,38 +154,45 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "", strict: boo
                tag: str = "nav") -> bool:
     """点一个导航控件，返回"结构是否真的变了"。
 
-    标签页必须变（`strict=True`，没变就是失败，除非已经在目标页）；
-    下拉/箭头允许不开（`strict=False`）：CAD 里"测量 options"这类控件点了确实没反应，
-    那是要记下来的事实，不该让整轮采集崩掉。
+    判据是**结构签名变了**（或者标签页标题到了），不是 click_at 的 diff：
+    diff 会把"只是把窗口激活、焦点挪了一下"也算成成功，于是没打开的下拉被当成
+    "已经采到"，再被 dup 判成"与根页重复的一页"——资产看着完整，点其实丢了。
 
-    标签页的身份是**等一下再看**的：切页动画没走完时树里还是上一页的标题，
-    立刻判会得到"期望输出实际管理"这种假失败。
+    标签页（`expect_body` 非空）必须切到位，切不到就重试，三次都没有才算失败；
+    下拉/箭头（`expect_body` 为空）允许不开：CAD 里确实有控件点了没反应，
+    那是要记下来的事实，不是让整轮采集崩掉的理由。
     """
-    d = p.click_at(snap, auto=node["auto"], name=node["name"], cls=node["class"])
-    if d["added"] + d["removed"] + d["changed"] < 1:
-        # 已经是这一页（启动就停在"开始"页）时点击本来就不会有变化，这不算失败；
-        # 但如果期望的标题不是当前标题，那就是真没点动。
-        got = identity_of(model_nodes(d["after"].text), t) if d["after"].nodes >= 20 else ""
-        if got and expect_body and got == expect_body:
+    before_sig = signature(snap.text) if snap.nodes >= 20 else ""
+    cur = snap
+    for _ in range(3):
+        d = p.click_at(cur, auto=node["auto"], name=node["name"], cls=node["class"])
+        after = d["after"] if d["after"].nodes >= 20 else p.wait_nodes(40, tag=tag + "_c")
+        if expect_body:
+            seen = identity_of(model_nodes(after.text), t) if after.nodes >= 20 else ""
+            if seen == expect_body:
+                return True
+            # 切页动画没走完时树里还是上一页的标题，等一下再看；仍然不对就再点一次
+            end = time.time() + 2.5
+            while seen != expect_body and time.time() < end:
+                time.sleep(0.15)
+                s = p.snap(tag)
+                if s.nodes >= 20:
+                    seen = identity_of(model_nodes(s.text), t)
+                    after = s
+            if seen == expect_body:
+                return True
+            cur = after
+            continue
+        if after.nodes >= 40 and signature(after.text) != before_sig:
             return True
-        if not strict:
-            # 第一下常常只把窗口激活（坐标点击必踩），再点一次才真开。
-            # 只有"再点一次也没变"才算这个控件不弹层。
-            d = p.click_at(d["after"], auto=node["auto"], name=node["name"], cls=node["class"])
-            if d["added"] + d["removed"] + d["changed"] < 1:
-                return False
-        else:
-            raise ProbeError(f"点了没变化：{node['name'] or node['auto'] or node['class']}")
+        cur = after
+        time.sleep(0.25)
     if expect_body:
-        seen = identity_of(model_nodes(d["after"].text), t) if d["after"].nodes >= 20 else ""
-        end = time.time() + 2.5
-        while seen != expect_body and time.time() < end:
-            time.sleep(0.15)
-            s = p.snap(tag)
-            seen = identity_of(model_nodes(s.text), t) if s.nodes >= 20 else seen
-        if seen and seen != expect_body:
-            raise ProbeError(f"点完没到目标页：期望「{expect_body}」实际「{seen}」")
-    return True
+        seen = identity_of(model_nodes(cur.text), t) if cur.nodes >= 20 else ""
+        raise ProbeError(f"点完没到目标页：期望「{expect_body}」实际「{seen}」")
+    if strict:
+        raise ProbeError(f"点了没变化：{node['name'] or node['auto'] or node['class']}")
+    return False
 
 
 def main() -> int:
@@ -287,6 +294,12 @@ def main() -> int:
                 sub_snap = wait_until(
                     p, sub_tag,
                     lambda s: s.nodes >= 40 and signature(s.text) != page_sig)
+                if signature(sub_snap.text) == page_sig:
+                    # 等到超时结构也没变：这是"没打开"，不是"和父页一样"。
+                    # 记进未采清单——存成一张同签名的页，等于把漏采抹平成"重复页"。
+                    unopened.append(("ribbon_subs", f"{tab['name']} / {sub['name']}"))
+                    p.press_escape(1)
+                    continue
                 record(p, t, sub_tag, i, f"{tab['name']} / {sub['name']}",
                        sub["auto"] or sub["class"], tag, sigs, rows, snap=sub_snap,
                        entry_cls=sub["class"])
@@ -313,6 +326,10 @@ def main() -> int:
                 continue
             sub_snap = wait_until(p, tag,
                                   lambda s: s.nodes >= 40 and signature(s.text) != base_sig)
+            if signature(sub_snap.text) == base_sig:
+                unopened.append(("status_subs", f"状态栏 / {sub['name']}"))
+                p.press_escape(1)
+                continue
             record(p, t, tag, 0, f"状态栏 / {sub['name']}", sub["auto"] or sub["class"], "00_root",
                    sigs, rows, snap=sub_snap, entry_cls=sub["class"])
             cover["status_subs"][1] += 1
@@ -351,7 +368,7 @@ def main() -> int:
             rest = found - got - shut.get(k, 0)
             if rest > 0:
                 skipped[k] = rest
-        partial = bool(skipped)
+        partial = bool(skipped) or bool(unopened)
         index = {
             "target": t.name, "app": t.app, "depth": t.depth, "env": t.env, "pid": p.pid,
             "identity": t.identity, "deny": t.nav.deny,
@@ -381,10 +398,12 @@ def main() -> int:
               f"- 采集页面：{len(rows)}（去重后 {len(sigs)} 种结构）",
               f"- 覆盖：标签页 {cov('tabs')}、功能区下拉 {cov('ribbon_subs')}、"
               f"状态栏下拉 {cov('status_subs')}、顶栏面板 {cov('panels')}"
-              + ("（**未采全**：" + "、".join(f"{k} 少 {v}" for k, v in skipped.items())
-                 + " 未采集，属未验证覆盖，不等于不存在）" if partial else "（已采全）"), "",
+              + ("（**未采全**：" + "、".join(
+                    [f"{k} 少 {v} 未采集" for k, v in skipped.items()]
+                    + [f"`{label}` 点击后无变化" for _k, label in unopened])
+                 + "——属未验证覆盖，不等于不存在）" if partial else "（已采全）"), "",
               ("- 点了没反应的入口：" + "、".join(f"`{label}`" for _k, label in unopened)
-               + "（点击后结构无变化，未当作页面存储）") if unopened else "- 点了没反应的入口：无",
+               + "（点击后结构无变化，未当作页面存储；仍计为未覆盖）") if unopened else "- 点了没反应的入口：无",
               "",
               "| # | 页面 | 入口控件 | 节点 | 功能区 | 截图校验 | 截图 | 结构签名 |",
               "|---|---|---|---|---|---|---|---|"]
