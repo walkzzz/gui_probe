@@ -8,6 +8,8 @@
 3. 跟上一轮比，通过率 / 时长 / 覆盖 / 残留 往哪走了。
 
 末行固定：QUALITY tests=N pass=N fail=N layers=... defects_new=N defects_open=N
+有失败时再加一行 QUALITY_DEFECTS open=N product=P infra=I [unclassified=U]
+（infra 是测试系统自身不稳，不算产品缺陷；判不出来写 unclassified，不兜底 product）
 """
 from __future__ import annotations
 
@@ -93,14 +95,54 @@ def parse_junit(path: Path) -> list[dict]:
     return out
 
 
-def update_defects(cases: list[dict], ledger_path: Path, now: str) -> dict:
+INFRA_MARKERS = (
+    "回父页失败", "定位不到唯一节点", "没有唯一节点",
+    "找不到窗口", "窗口未响应", "窗口不存在", "UIA", "E_GENERAL", "E_NOT_FOUND",
+    "Timeout", "timed out", "时间到", "超时",
+    "leftover", "残留", "_sut",
+)
+
+KIND_PRODUCT = "product"
+KIND_INFRA = "test-infra"
+KIND_UNKNOWN = "unclassified"
+
+
+def _short_id(tid: str) -> str:
+    """`a.b.c::name` → `c::name`。台账存短名（人读得懂），f 统计存全名（不撞车）。"""
+    cls, _, name = tid.partition("::")
+    return f"{cls.split('.')[-1]}::{name}"
+
+
+def classify_kind(test: str, message: str, flaky: set[str]) -> tuple[str, str]:
+    """这条失败该记在产品头上，还是记在测试系统头上？
+
+    判据只有两条，宁可漏判成 product 也不要漏判成 infra：
+      1. 这条用例在近几轮里既过又挂（flaky）→ 同一个输入两种结果，先怪测试系统；
+      2. 失败信息里出现基础设施特征（切页没切过去、定位不到节点、窗口丢了、超时）——
+         这类失败在任何产品上都可能发生，说明不了产品坏了。
+    其余一律算 product：把真缺陷误判成"工具问题"是最坏的假绿。
+    """
+    if _short_id(test) in {_short_id(x) for x in flaky}:
+        return KIND_INFRA, "flaky：近几轮既过又挂"
+    for m in INFRA_MARKERS:
+        if m in message:
+            return KIND_INFRA, f"失败信息命中基础设施特征「{m}」"
+    return KIND_PRODUCT, "稳定复现，非基础设施特征"
+
+
+def update_defects(cases: list[dict], ledger_path: Path, now: str,
+                   flaky: set[str] | None = None) -> dict:
     """缺陷台账：同一指纹只占一条，记首末次、次数、状态迁移。
 
     状态机（就这三个，够用且能查）：
       open   —— 上一轮还在失败
       fixed  —— 曾经失败，这一轮通过了（保留记录，不删，用来算复发）
       reopened —— fixed 之后又失败：这是最有价值的一类信号
+
+    kind 分两类（product / test-infra）：测试系统自己不稳造成的红，不进产品缺陷统计。
+    否则 3 条顺序依赖的假失败就能把真红灯淹掉——这正是 f 分量在量的事。
     """
+    flaky = flaky or set()
     ledger: dict = {"defects": {}}
     if ledger_path.exists():
         try:
@@ -132,6 +174,15 @@ def update_defects(cases: list[dict], ledger_path: Path, now: str) -> dict:
             d["status"] = "reopened" if was == "fixed" else "open"
             if was == "fixed":
                 d["reopened_at"] = now
+            # 每次失败都重判 kind：flaky 是随历史变化的，判一次就钉死，
+            # 会把"后来变成偶发"的用例永远算成产品缺陷。
+            # 人工钉过的（kind_locked）不动——脚本猜不过人。
+            if not d.get("kind_locked"):
+                k, why = classify_kind(f"{c['classname']}::{c['name']}", c["message"], flaky)
+                d["kind"], d["kind_reason"] = k, why
+                ks = d.setdefault("kinds_seen", [])
+                if k not in ks:
+                    ks.append(k)
         elif c["status"] == "pass":
             seen_pass.add(fp)
 
@@ -148,6 +199,17 @@ def update_defects(cases: list[dict], ledger_path: Path, now: str) -> dict:
             if d["status"] in ("open", "reopened"):
                 d["status"] = "fixed"
                 d["fixed_at"] = now
+
+    # 旧台账（0.1.27 之前）没有 kind：按同一套判据回填，判不出来就写 unclassified。
+    # 不用 product 兜底——"不知道"混进"产品缺陷"就是又一次假绿。
+    for d in defects.values():
+        if d.get("kind"):
+            continue
+        k, why = classify_kind(d.get("test", ""), d.get("signature", ""), flaky)
+        if k == KIND_PRODUCT and not (d.get("kinds_seen") or []):
+            d["kind"], d["kind_reason"] = KIND_UNKNOWN, "旧记录无 kind，且无 flaky 证据可判（可手工标 kind_locked）"
+        else:
+            d["kind"], d["kind_reason"] = k, why + "（回填）"
 
     ledger["defects"] = defects
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
@@ -254,9 +316,17 @@ def main() -> int:
     duration = sum(s["t"] for s in stat.values())
 
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
-    ledger = update_defects(cases, Path(a.ledger), now)
-    open_n = sum(1 for d in ledger["defects"].values() if d["status"] in ("open", "reopened"))
+    # 先算 f 再记缺陷：一条失败到底算产品问题还是测试系统问题，要拿 flaky 当判据。
+    fl = flaky_stats(cases, Path(a.cases_history), now, a.flaky_window)
+    ledger = update_defects(cases, Path(a.ledger), now, set(fl["flaky"]))
+    open_def = [d for d in ledger["defects"].values() if d["status"] in ("open", "reopened")]
+    open_n = len(open_def)
+    open_prod = sum(1 for d in open_def if d.get("kind") == KIND_PRODUCT)
+    open_infra = sum(1 for d in open_def if d.get("kind") == KIND_INFRA)
+    open_unk = open_n - open_prod - open_infra
     new_n = sum(1 for d in ledger["defects"].values() if d["first_seen"] == now)
+    new_prod = sum(1 for d in ledger["defects"].values()
+                   if d["first_seen"] == now and d.get("kind") == KIND_PRODUCT)
     re_n = sum(1 for d in ledger["defects"].values() if d["status"] == "reopened")
 
     pages = points = 0
@@ -270,7 +340,6 @@ def main() -> int:
             partial = data.get("partial")
             unopened = len(data.get("unopened") or [])
 
-    fl = flaky_stats(cases, Path(a.cases_history), now, a.flaky_window)
     tau = mttr_days(ledger)
 
     row = {
@@ -279,6 +348,9 @@ def main() -> int:
         "layers": {k: {"n": v["n"], "pass": v["pass"], "fail": v["fail"]} for k, v in stat.items()},
         "pages": pages, "partial": partial, "unopened": unopened,
         "leftover": a.leftover, "defects_open": open_n, "defects_new": new_n,
+        "defects_open_product": open_prod, "defects_open_infra": open_infra,
+        "defects_open_unclassified": open_unk,
+        "defects_new_product": new_prod,
         "reopened": re_n,
         "pass_rate": round(passed / total * 100, 1) if total else 0.0,
         "flaky_rate": fl["rate"], "flaky_cases": fl["flaky"], "flaky_runs": fl["runs"],
@@ -331,8 +403,12 @@ def main() -> int:
     if stat["product"]["n"] and stat["contract"]["n"] > stat["product"]["n"] * 3:
         print("QUALITY_NOTE 契约层用例数远超产品层：金字塔底部过重，产品行为可能没被真跑过")
     if failed:
-        print(f"QUALITY_DEFECTS open={open_n}（明细见 {Path(a.ledger).name}，"
-              f"复发 {re_n} 条最该先看）")
+        print(f"QUALITY_DEFECTS open={open_n} product={open_prod} infra={open_infra}"
+              + (f" unclassified={open_unk}" if open_unk else "")
+              + f"（明细见 {Path(a.ledger).name}，复发 {re_n} 条最该先看）")
+    if open_infra:
+        print(f"QUALITY_NOTE {open_infra} 条未修缺陷属 test-infra（测试系统自身不稳，"
+              f"不算产品缺陷）；new 里 product={new_prod}/{new_n}")
     return 0
 
 

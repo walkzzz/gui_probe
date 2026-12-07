@@ -33,13 +33,18 @@
 - **L5 信噪比**：同一条用例单跑过、全量挂（实测 3 条），如果直接进缺陷台账，就是 3 条假缺陷把真红灯淹掉。这是 `f` 分量的由来——它量的是"噪声"，不是"缺陷"。
 - **L7 闭环增值**：0.1.23 修的收尾/绑定判据、0.1.25 修的生成物污染，都是从实测缺陷回到规则。PROBE-PLAYBOOK 的"八种假象"就是这份复利。
 
-## 已补的五件事
+## 已补的六件事
 
 1. **观测**：`quality.py` 增 `STATE` / `STATE_MISSING` 两行与 `flaky_rate`、`mttr_days`；逐用例结果落 `case-runs.jsonl`，f 才有分母。
 2. **采集不假绿**：`pages.py` 里"点了没反应"不再记成"与根页重复的一页"——那会把漏采抹平成"重复"，页数还好看。现在算未覆盖（`partial=true`），并在 `index.json` 的 `unopened` 里点名。
 3. **门禁不吃旧账**：`test-product.ps1` 跑 pytest 前删旧 junit/html，跑完校验 mtime；报告没更新就是 `PRODUCT_FAIL stale-report`。
 4. **决策分桶**：`test-product.ps1` 的退出码从"一个 FAIL"拆成准入（3）/ 准出（1）/ 拒绝（2）/ 工具故障（4），`integrations-accept.ps1` 按码分流。顺带修了一个错误分支上的二次异常：步骤 3 之前 `exit` 时 `$junit` 未定义，`finally` 里的 `Test-Path $junit` 会抛错，把真正的失败原因盖掉。
 5. **展示层不吃旧页面**：`site` 门禁原来开着 `reuseExistingServer: true`，上一轮没退干净的静态服务会让浏览器打开几十分钟前的构建产物。假红（旧页面 vs 新快照）和假绿（旧页面恰巧吻合）是同一个根因的两个方向，后者更危险——没有信号。现在每轮自己 build + 起服务，端口被占直接红并点名 pid。**观测层本身也会读到过期事实，这是 L1 的第二次踩坑**：第一次是报告文件旧，这次是页面旧。
+6. **缺陷分桶**：台账每条缺陷带 `kind`（`product` / `test-infra` / `unclassified`），判据只有两条——近几轮既过又挂（flaky），或失败信息命中基础设施特征（回父页失败、定位不到唯一节点、窗口丢了、超时）。判不出来写 `unclassified`，**不用 product 兜底**："不知道"混进"产品缺陷"就是又一次假绿。人工可以用 `kind_locked` 钉死，脚本不再覆盖。
+
+   这一条直接来自实测：D-001..003 是三条顺序依赖的假失败，`runs_failed=1` 各记一条，台账看着有 3 条缺陷、其实产品没问题。分桶之后 `QUALITY_DEFECTS open=2 product=1 infra=1` 才说得清"该修哪个"。
+
+   已知偏差：flaky 优先于消息特征，所以**产品自身的间歇性 bug**（比如竞态）会被判成 test-infra。出口是 `kind_locked` 人工钉回，以及 `QUALITY_NOTE` 仍会把 flaky 用例点名——它没被藏起来，只是没被算进产品缺陷数。
 
 ## 决策层：退出码分桶
 
@@ -59,5 +64,5 @@
 
 ## 下一格
 
-- 缺陷台账加 `kind`（product / test-infra），f 高的用例不进产品缺陷统计。
+- 缺陷分桶只到"谁负责"，还没到"多严重"：`kind` 之后该有 severity（阻断 / 影响 / 轻微），否则 10 条轻微和 1 条阻断在计数上一样重。
 - 变更影响选层（`scripts/test-affected.ps1`）：改 `tools/*.py` 不必跑 20 分钟的 UI 全量。

@@ -9,6 +9,17 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.28] - 2026-12-07
+
+P19：缺陷台账分桶——把"测试系统自己不稳"从产品缺陷里摘出去。
+
+- `tools/quality.py`：每条缺陷带 `kind`（`product` / `test-infra` / `unclassified`）与 `kind_reason`，判据只有两条：近几轮既过又挂（flaky），或失败信息命中基础设施特征（回父页失败、定位不到唯一节点、窗口丢了、超时、残留）。都不是才判 `product`——**把真缺陷误判成工具问题是最坏的假绿**，所以宁可漏判成 product。
+- 判不出来写 `unclassified`，不用 product 兜底：0.1.27 之前的旧记录没有 kind，回填时若既无 flaky 证据、消息里也没有基础设施特征，就老实写"不知道"。人工用 `kind_locked` 钉死后脚本不再覆盖。
+- 算 f 提到记缺陷之前：kind 要拿 flaky 当证据，顺序反了就永远判不出"偶发"。顺带修掉 `flaky_stats` 被调用两次的隐患（第二次会把同一轮再 append 一遍，窗口和分母一起歪）。
+- 输出：`QUALITY_DEFECTS open=N product=P infra=I [unclassified=U]`；有 infra 时多一行 `QUALITY_NOTE …` 说明这些不算产品缺陷；trend 行加 `defects_open_product` / `defects_open_infra` / `defects_open_unclassified` / `defects_new_product`。
+- 实测：合成两条失败（一条"回父页失败"、一条"期望 12 实际 7"）→ `product=1 infra=1`；同一条用例先过一挂 → 消息是产品式的也判 `flaky` → `infra`；D-001..003 按事实钉成 `test-infra` + `kind_locked`，重跑不被覆盖。
+- `docs/QUALITY-CONTROL.md`：补第六条与已知偏差（flaky 优先会把产品的间歇性 bug 判成 infra，出口是 `kind_locked`，且 flaky 仍被 `QUALITY_NOTE` 点名，只是没算进产品缺陷数）。
+
 ## [0.1.27] - 2026-12-07
 
 P18：门禁的退出码分桶——红灯要分清"谁该负责"。
