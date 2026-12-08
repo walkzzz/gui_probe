@@ -1,9 +1,9 @@
 # cad 页面测试点（控件树 + 截图推导）
 
-- 页面数：22（结构签名 16 种）
-- 标签页 6 / 子面板 13 / 顶栏面板 2
-- 测试点：27（P0 6 / P1 21）
-- 覆盖：标签页 6/6、功能区下拉 10/12、状态栏下拉 3/3、顶栏面板 2/2；点了没反应：`开始 / 绘制`、`开始 / 修改`
+- 页面数：23（结构签名 16 种）
+- 标签页 6 / 子面板 15 / 顶栏面板 1
+- 测试点：28（P0 6 / P1 22）
+- 覆盖：标签页 6/6、功能区下拉 12/12、状态栏下拉 3/3、顶栏面板 1/2；点了没反应：`顶栏 / 搜索命令（click_at 定位不到唯一控件 auto= name=搜索命令 class=search-btn: TAP verdict=ERR 定位不到唯一节点 auto= class=search-btn name= type=）`
 
 ## 页面矩阵
 
@@ -21,6 +21,8 @@
 | 开始 / 文字 options | `rb-lg-arrow` | 开始 | 158 | `e1d707788837` | ![01_rbtab-home_s8.png](../../draft/integrations/cad/pages/01_rbtab-home_s8.png) |
 | 开始 / 标注 options | `rb-lg-arrow` | 开始 | 162 | `fb53cf255255` | ![01_rbtab-home_s9.png](../../draft/integrations/cad/pages/01_rbtab-home_s9.png) |
 | 开始 / 测量 options | `rb-lg-arrow` | 开始 | 160 | `e671a4401607` | ![01_rbtab-home_s10.png](../../draft/integrations/cad/pages/01_rbtab-home_s10.png) |
+| 开始 / 绘制 | `rb-panel-title has-more` | 开始 | 160 | `e671a4401607` | ![01_rbtab-home_s11.png](../../draft/integrations/cad/pages/01_rbtab-home_s11.png) |
+| 开始 / 修改 | `rb-panel-title has-more` | 开始 | 163 | `cea36097b440` | ![01_rbtab-home_s12.png](../../draft/integrations/cad/pages/01_rbtab-home_s12.png) |
 | 插入 | `rbtab-insert` | 插入 | 85 | `91701663a525` | ![02_rbtab-insert.png](../../draft/integrations/cad/pages/02_rbtab-insert.png) |
 | 注释 | `rbtab-annotate` | 注释 | 100 | `df6d7b232443` | ![03_rbtab-annotate.png](../../draft/integrations/cad/pages/03_rbtab-annotate.png) |
 | 视图 | `rbtab-view` | 视图 | 102 | `445a3b50c8e6` | ![04_rbtab-view.png](../../draft/integrations/cad/pages/04_rbtab-view.png) |
@@ -30,7 +32,6 @@
 | 状态栏 / 极轴追踪设置 | `sb-arrow` | 开始 | 166 | `2c3b496dcec9` | ![s02_status2.png](../../draft/integrations/cad/pages/s02_status2.png) |
 | 状态栏 / 对象捕捉设置 | `sb-arrow` | 开始 | 170 | `2bcf14edca2f` | ![s03_status3.png](../../draft/integrations/cad/pages/s03_status3.png) |
 | 应用菜单 | `app-btn` | 开始 | 175 | `00b3580b4cec` | ![08_app-btn.png](../../draft/integrations/cad/pages/08_app-btn.png) |
-| 搜索命令 | `search-btn` | - | 71 | `d3aa348da35c` | ![09_search-btn.png](../../draft/integrations/cad/pages/09_search-btn.png) |
 
 ## 测试点
 
@@ -58,23 +59,34 @@
 | P1 | `sub-01_rbtab-home_s8` | 开始 / 文字 options | 在「开始」里点开下拉「文字 options」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-01_rbtab-home_s9` | 开始 / 标注 options | 在「开始」里点开下拉「标注 options」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-01_rbtab-home_s10` | 开始 / 测量 options | 在「开始」里点开下拉「测量 options」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
+| P1 | `sub-01_rbtab-home_s11` | 开始 / 绘制 | 在「开始」里点开下拉「绘制」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
+| P1 | `sub-01_rbtab-home_s12` | 开始 / 修改 | 在「开始」里点开下拉「修改」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-s01_status1` | 状态栏 / 捕捉栅格设置 | 在「根页面」里点开下拉「捕捉栅格设置」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-s02_status2` | 状态栏 / 极轴追踪设置 | 在「根页面」里点开下拉「极轴追踪设置」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-s03_status3` | 状态栏 / 对象捕捉设置 | 在「根页面」里点开下拉「对象捕捉设置」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `panel-08_app-btn` | 应用菜单 | 点开顶栏 应用菜单 | 节点数变化 >=1，关闭后回落 | 顶栏面板是全局入口，不随标签页变 |
-| P1 | `panel-09_search-btn` | 搜索命令 | 点开顶栏 搜索命令 | 节点数变化 >=1，关闭后回落 | 顶栏面板是全局入口，不随标签页变 |
 
 ## 图标按钮（悬停提示取到的内容）
 
-- 取到提示 92 个、悬停无气泡 10 个。按钮在界面上只有一个图标，这里的内容是鼠标悬停读出来的，不是从图标猜的。
+- 取到提示 97 个、悬停无气泡 5 个。按钮在界面上只有一个图标，这里的内容是鼠标悬停读出来的，不是从图标猜的。
 
 | 页面 | 按钮 | 类名 | 提示文字 | 命令 |
 |---|---|---|---|---|
+| 00_root | 删除 | `rb-sm icon-only` | 删除 命令：ERASE (E) | `ERASE` |
+| 00_root | 分解 | `rb-sm icon-only` | 分解 命令：EXPLODE (X) | `EXPLODE` |
+| 00_root | 偏移 | `rb-sm icon-only` | 偏移 命令：OFFSET (O) | `OFFSET` |
+| 00_root | 关闭图层 | `rb-sm icon-only` | 关闭图层 命令：LAYOFF | `LAYOFF` |
+| 00_root | 隔离图层 | `rb-sm icon-only` | 隔离图层 命令：LAYISO | `LAYISO` |
+| 00_root | 冻结图层 | `rb-sm icon-only` | 冻结图层 命令：LAYFRZ | `LAYFRZ` |
+| 00_root | 锁定图层 | `rb-sm icon-only` | 锁定图层 命令：LAYLCK | `LAYLCK` |
+| 00_root | 打开全部图层 | `rb-sm icon-only` | 打开全部图层 命令：LAYON | `LAYON` |
 | 00_root | 取消隔离 | `rb-sm icon-only` | 取消隔离 命令：LAYUNISO | `LAYUNISO` |
 | 00_root | 解冻全部图层 | `rb-sm icon-only` | 解冻全部图层 命令：LAYTHW | `LAYTHW` |
 | 00_root | 解锁图层 | `rb-sm icon-only` | 解锁图层 命令：LAYULK | `LAYULK` |
 | 00_root | 快速选择 | `rb-sm icon-only` | 快速选择 命令：QSELECT | `QSELECT` |
 | 00_root | 全选 | `rb-sm icon-only` | 全选 Ctrl+A 命令：SELECTALL | `SELECTALL` |
+| 00_root | 选择相似 | `rb-sm icon-only` | 选择相似 命令：SELECTSIMILAR | `SELECTSIMILAR` |
+| 00_root | 剪切 | `rb-sm icon-only` | 剪切 Ctrl+X 命令：CUTCLIP | `CUTCLIP` |
 | 00_root | 复制到剪贴板 | `rb-sm icon-only` | 复制到剪贴板 Ctrl+C 命令：COPYCLIP | `COPYCLIP` |
 | 00_root | 带基点复制 | `rb-sm icon-only` | 带基点复制 Ctrl+Shift+C 命令：COPYBASE | `COPYBASE` |
 | 01_rbtab-home | 删除 | `rb-sm icon-only` | 删除 命令：ERASE (E) | `ERASE` |
@@ -85,11 +97,6 @@
 | 01_rbtab-home | 冻结图层 | `rb-sm icon-only` | 冻结图层 命令：LAYFRZ | `LAYFRZ` |
 | 01_rbtab-home | 锁定图层 | `rb-sm icon-only` | 锁定图层 命令：LAYLCK | `LAYLCK` |
 | 01_rbtab-home | 打开全部图层 | `rb-sm icon-only` | 打开全部图层 命令：LAYON | `LAYON` |
-| 01_rbtab-home | 取消隔离 | `rb-sm icon-only` | 取消隔离 命令：LAYUNISO | `LAYUNISO` |
-| 01_rbtab-home | 解冻全部图层 | `rb-sm icon-only` | 解冻全部图层 命令：LAYTHW | `LAYTHW` |
-| 01_rbtab-home | 解锁图层 | `rb-sm icon-only` | 解锁图层 命令：LAYULK | `LAYULK` |
-| 01_rbtab-home | 快速选择 | `rb-sm icon-only` | 快速选择 命令：QSELECT | `QSELECT` |
-| 01_rbtab-home | 全选 | `rb-sm icon-only` | 全选 Ctrl+A 命令：SELECTALL | `SELECTALL` |
 | 01_rbtab-home | 选择相似 | `rb-sm icon-only` | 选择相似 命令：SELECTSIMILAR | `SELECTSIMILAR` |
 | 01_rbtab-home | 剪切 | `rb-sm icon-only` | 剪切 Ctrl+X 命令：CUTCLIP | `CUTCLIP` |
 | 01_rbtab-home | 复制到剪贴板 | `rb-sm icon-only` | 复制到剪贴板 Ctrl+C 命令：COPYCLIP | `COPYCLIP` |
@@ -162,20 +169,15 @@
 | 08_app-btn | 剪切 | `rb-sm icon-only` | 剪切 Ctrl+X 命令：CUTCLIP | `CUTCLIP` |
 | 08_app-btn | 复制到剪贴板 | `rb-sm icon-only` | 复制到剪贴板 Ctrl+C 命令：COPYCLIP | `COPYCLIP` |
 | 08_app-btn | 带基点复制 | `rb-sm icon-only` | 带基点复制 Ctrl+Shift+C 命令：COPYBASE | `COPYBASE` |
-| 00_root | 删除 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 00_root | 分解 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 00_root | 偏移 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 00_root | 关闭图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 00_root | 隔离图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 00_root | 冻结图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 00_root | 锁定图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 00_root | 打开全部图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 00_root | 选择相似 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 00_root | 剪切 | `rb-sm icon-only` | — 悬停无气泡 | - |
+| 01_rbtab-home | 取消隔离 | `rb-sm icon-only` | — 悬停无气泡 | - |
+| 01_rbtab-home | 解冻全部图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
+| 01_rbtab-home | 解锁图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
+| 01_rbtab-home | 快速选择 | `rb-sm icon-only` | — 悬停无气泡 | - |
+| 01_rbtab-home | 全选 | `rb-sm icon-only` | — 悬停无气泡 | - |
 
 ## 覆盖缺口
 
-- 6 页与其它页结构签名重复，需要人工确认是否真的同一页
+- 7 页与其它页结构签名重复，需要人工确认是否真的同一页
 - 对话框（新建图形/打开/保存）不在自动用例里：会弹系统窗口，挡住后续用例的窗口绑定
 - 画布（Document）只有坐标没有语义，几何正确性要靠 tools/draw.py 的像素 diff 单独验
 

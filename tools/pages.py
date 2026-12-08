@@ -223,8 +223,20 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "", strict: boo
                 return True
             cur = after
             continue
-        if after.nodes >= 40 and signature(after.text) != before_sig:
+        # 下拉/菜单打开一定会"多出节点"（菜单项）。只比签名不够：鼠标悬停会改节点属性
+        # （高亮/hover 类），签名跟着变一瞬又变回来，"点开又立刻关"就被当成打开成功。
+        # 本轮诊断实测：12 个下拉里有 3 个是这么被误判成 opened 的（节点数始终 155）。
+        if after.nodes >= 40 and after.nodes > cur.nodes and signature(after.text) != before_sig:
             return True
+        # 菜单渲染有延迟：0.3 秒时还没出现，此刻的签名只是 hover 态。给它 1.2 秒等真变化。
+        if after.nodes >= 40:
+            end = time.time() + 1.2
+            while time.time() < end:
+                time.sleep(0.2)
+                s = p.snap(tag + "_settle")
+                if s.nodes > cur.nodes and signature(s.text) != before_sig:
+                    return True
+                after = s
         cur = after
         time.sleep(0.25)
     if expect_body:
@@ -233,6 +245,20 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "", strict: boo
     if strict:
         raise ProbeError(f"点了没变化：{node['name'] or node['auto'] or node['class']}")
     return False
+
+
+def try_click(p: Probe, t, snap, node: dict, expect_body: str = "", tag: str = "nav")\
+        -> tuple[bool, str]:
+    """点一下，把"定位不到"降级成"没打开"，不让单个入口把整轮采集变成零资产。
+
+    定位失败是本地事实（懒渲染、名字被替换、节点只在某个状态下存在）。处置应该是
+    "记下来 + 继续采下一个"，而不是让前面 20 分钟采到的页一起丢掉——0.1.32 收尾时
+    就是这么崩的：`搜索命令` 那一下定位不到，整轮 22 页全没落盘。
+    """
+    try:
+        return click_node(p, t, snap, node, expect_body=expect_body, strict=False, tag=tag), ""
+    except ProbeError as e:
+        return False, str(e).replace("\n", " ")[:120]
 
 
 def main() -> int:
@@ -268,6 +294,9 @@ def main() -> int:
     # 点了没反应的入口：是事实，不是页面。和"没采到"必须分开记——
     # 前者说明控件本身不弹层，后者说明我们没去看。混成一个数就会互相掩盖。
     unopened: list[tuple[str, str]] = []
+    # 浮层关不干净：这不是"没采到"，是"采完之后环境没恢复"。单列，因为处置不同——
+    # 前者要再看那个控件，后者要修点击/收尾流程。
+    not_closed: list[str] = []
     p = Probe(t.app, workdir=out, depth=t.depth)
     try:
         p.launch()
@@ -308,7 +337,12 @@ def main() -> int:
         for i, tab in enumerate(tabs, 1):
             tag = f"{i:02d}_{slugify(tab['auto'] or tab['name'], 'tab' + str(i))}"
             first_tab = first_tab or tab["auto"]
-            click_node(p, t, base, tab, expect_body=tab["name"], tag=tag + "_nav")
+            ok_tab, why_tab = try_click(p, t, base, tab, expect_body=tab["name"], tag=tag + "_nav")
+            if not ok_tab:
+                # 切不过去就记一笔走下一个：卡在这一页会把后面所有页都记成同一份树
+                unopened.append(("tabs", f"{tab['name']}" + (f"（{why_tab}）" if why_tab else "")))
+                p.press_escape(1)
+                continue
             page_snap = wait_until(
                 p, tag,
                 lambda s, want=tab["name"]: s.nodes >= floor
@@ -339,10 +373,11 @@ def main() -> int:
                 page_sig = page["signature"]
             for j, sub in enumerate(subs_here[:limit], 1):
                 sub_tag = f"{tag}_s{j}"
-                opened = click_node(p, t, page["_snap"], sub, strict=False)
+                opened, why = try_click(p, t, page["_snap"], sub, tag=sub_tag)
                 if not opened:
                     # 点了没反应：记下来（这是事实），但不当作一页存，也不再去点它收弹层
-                    unopened.append(("ribbon_subs", f"{tab['name']} / {sub['name']}"))
+                    unopened.append(("ribbon_subs", f"{tab['name']} / {sub['name']}"
+                                     + (f"（{why}）" if why else "")))
                     p.press_escape(1)
                     continue
                 sub_snap = wait_until(
@@ -360,12 +395,33 @@ def main() -> int:
                 cover["ribbon_subs"][1] += 1
                 # 收弹层用 ESC：浮层会把箭头节点替换掉，再点同一个控件不一定收得回（点它反而又开一次）
                 p.press_escape(1)
-                wait_until(p, tag + "_close", lambda s: signature(s.text) == page_sig, timeout=2.0)
+                back = wait_until(p, tag + "_close",
+                                  lambda s: signature(s.text) == page_sig, timeout=2.0)
+                if signature(back.text) != page_sig:
+                    # ESC 没把浮层关干净。以前这里的结果直接被丢掉，接下来的点击就都在跟一个
+                    # "已经不存在的父页"比签名，判据整体漂移——采集看着还在跑，基线已经脏了。
+                    not_closed.append(f"{tab['name']} / {sub['name']}")
+                    print(f"  PAGES_NOT_CLOSED after {sub_tag} nodes={back.nodes} "
+                          f"sig={signature(back.text)[:12]} want={page_sig[:12]}")
+                    p.press_escape(2)
+                    time.sleep(0.4)
+                    again = p.snap(tag + "_close2")
+                    if signature(again.text) == page_sig:
+                        print("    +2 ESC 后回到父页")
+                    else:
+                        # 回不去了就承认新基线：继续拿旧 page_sig 比，后面每个入口都会被误判
+                        page_sig = signature(again.text)
+                        page["_snap"] = again
+                        print(f"    没恢复，基线改为当前状态 sig={page_sig[:12]} nodes={again.nodes}")
 
         # 状态栏/顶栏面板是全局的（每页都在），所以先回到首页再采，
         # 否则这些页的 body 会被最后一个标签页（输出）的身份占住。
         if first_tab:
-            p.click_at(base, auto=first_tab)
+            try:
+                p.click_at(base, auto=first_tab)
+            except ProbeError as e:
+                # 回不去只是"留给人工看的最后一帧"不理想，不影响已采到的资产，别让它毁掉整轮
+                print(f"  WARN 回首页失败：{str(e)[:100]}")
             base = wait_until(p, "back_home",
                               lambda s: identity_of(model_nodes(s.text), t) in ("", home_body))
 
@@ -379,8 +435,10 @@ def main() -> int:
         limit = len(status_subs) if a.max_sub == 0 else a.max_sub
         for j, sub in enumerate(status_subs[:limit], 1):
             tag = f"s{j:02d}_{slugify(sub['name'], 'status' + str(j))}"
-            if not click_node(p, t, base, sub, strict=False):
-                unopened.append(("status_subs", f"状态栏 / {sub['name']}"))
+            ok_s, why_s = try_click(p, t, base, sub, tag=tag)
+            if not ok_s:
+                unopened.append(("status_subs", f"状态栏 / {sub['name']}"
+                                 + (f"（{why_s}）" if why_s else "")))
                 p.press_escape(1)
                 continue
             sub_snap = wait_until(p, tag,
@@ -400,8 +458,9 @@ def main() -> int:
         base_idx = len(tabs) + 1
         for j, panel in enumerate(panels, 1):
             tag = f"{base_idx + j:02d}_{slugify(panel['class'] or panel['name'], 'panel' + str(j))}"
-            if not click_node(p, t, base, panel, strict=False):
-                unopened.append(("panels", f"顶栏 / {panel['name']}"))
+            ok, why = try_click(p, t, base, panel, tag=tag)
+            if not ok:
+                unopened.append(("panels", f"顶栏 / {panel['name']}" + (f"（{why}）" if why else "")))
                 p.press_escape(1)
                 continue
             panel_snap = wait_until(p, tag,
@@ -441,7 +500,7 @@ def main() -> int:
             _top_sig, top_n = Counter(k["signature"] for k in kids).most_common(1)[0]
             if top_n >= 3 and top_n / len(kids) >= 0.6:
                 suspect.append((par, top_n, len(kids)))
-        partial = bool(skipped) or bool(unopened) or bool(suspect)
+        partial = bool(skipped) or bool(unopened) or bool(suspect) or bool(not_closed)
         index = {
             "target": t.name, "app": t.app, "depth": t.depth, "env": t.env, "pid": p.pid,
             "identity": t.identity, "deny": t.nav.deny,
@@ -455,6 +514,8 @@ def main() -> int:
                          for k, v in cover.items()},
             "partial": partial, "skipped": skipped,
             "unopened": [f"{k}: {label}" for k, label in unopened],
+            # 浮层没关干净：采到了但环境没恢复，后续点击的基线可能已经漂移
+            "not_closed": not_closed,
             # 可疑：这些页记下来了，但同一父页下大多长得一模一样，先别当"已覆盖"
             "suspect": [{"parent": par, "same_sig": n, "of": total} for par, n, total in suspect],
             # 图标按钮的提示文字按页存：页面资产里"这个按钮是什么"从此有出处，
@@ -479,6 +540,9 @@ def main() -> int:
                  + "——属未验证覆盖，不等于不存在）" if partial else "（已采全）"), "",
               ("- 点了没反应的入口：" + "、".join(f"`{label}`" for _k, label in unopened)
                + "（点击后结构无变化，未当作页面存储；仍计为未覆盖）") if unopened else "- 点了没反应的入口：无",
+              ("- **浮层没关干净**：" + "、".join(f"`{x}`" for x in not_closed)
+               + "（ESC 后没回到父页结构，后续入口的判据基线可能已漂移）")
+              if not_closed else "- 浮层没关干净：无",
               ("- **可疑父页**：" + "、".join(
                   f"`{par}` 下 {n}/{total} 个子入口结构完全相同" for par, n, total in suspect)
                + "（不同下拉不可能同构，多半是全都没打开或坐标错位，先别当已覆盖）")

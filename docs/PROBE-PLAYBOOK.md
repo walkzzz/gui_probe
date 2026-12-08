@@ -63,7 +63,10 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 | 看板用例对着快照全红/全绿 | 8788 上挂着上一轮没退干净的静态服务，浏览器测的是旧页面 | `Get-NetTCPConnection -LocalPort 8788` 看 pid；杀掉再跑 |
 | 24 页一个不少、`partial=false` | 窗口在采集途中从窗口化切成最大化，父页快照的坐标全部作废，12 个下拉点到了同一个面板标题上 | 12 个下拉的 `signature` 是否完全相同；`index.json` 的 `suspect` 有没有报 `PAGES_SUSPECT` |
 | 同一批下拉，前几个进 `unopened`、后面正常 | 取 tooltip 的悬停把气泡节点留在树里，被当成"打开前"基线 | 进子页循环前先 ESC 再重新 snap 一次，内外判据共用这份基线 |
-| PowerShell 里刚读进来的 JSON 变成字符串 | `param([string]$Card)` 的类型约束对同名 `$card` 生效（变量名不区分大小写） | `$x.GetType()`；参数名与内部变量分开
+| PowerShell 里刚读进来的 JSON 变成字符串 | `param([string]$Card)` 的类型约束对同名 `$card` 生效（变量名不区分大小写） | `$x.GetType()`；参数名与内部变量分开 |
+| 某几个入口"点了没反应"，单点又能开 | 上一次收浮层的等待结果没被检查，基线已经漂了 | 看 `index.json` 的 `not_closed`；把同一批入口单独按序点一遍做对照 |
+| 下拉"采到了"但节点数等于父页 | 点击后 0.3 秒取样，抓到的是 hover 高亮，菜单还没渲染 | 判据要求节点数增加；`opened=True` 但 `nodes` 没涨就是这一类 |
+| 整轮采集跑完却一行资产都没有 | 某个入口 `click_at` 定位不到抛了异常，`index.json` 没来得及写 | 单入口失败要降级成 `unopened`，不能让 20 分钟的结果陪葬 |
 
 ## 4. 症状 → 先查哪里
 

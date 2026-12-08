@@ -135,6 +135,11 @@ def coverage_line(index: dict) -> str:
         names = "、".join(f"`{u.split(': ', 1)[-1]}`" for u in unopened[:3])
         more = "" if len(unopened) <= 3 else f" 等 {len(unopened)} 个"
         text += f"；点了没反应{more}：{names}"
+    nc = index.get("not_closed") or []
+    if nc:
+        names = "、".join(f"`{x}`" for x in nc[:3])
+        more = "" if len(nc) <= 3 else f" 等 {len(nc)} 个"
+        text += f"；浮层没关干净{more}：{names}（采到了但环境没恢复，判据基线可能已漂移）"
     return text
 
 

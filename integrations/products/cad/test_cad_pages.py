@@ -213,6 +213,22 @@ TOGGLES = [
         "body": "开始"
     },
     {
+        "parent": "rbtab-home",
+        "ctl": "绘制",
+        "cls": "rb-panel-title has-more",
+        "page": "开始 / 绘制",
+        "nodes": 160,
+        "body": "开始"
+    },
+    {
+        "parent": "rbtab-home",
+        "ctl": "修改",
+        "cls": "rb-panel-title has-more",
+        "page": "开始 / 修改",
+        "nodes": 163,
+        "body": "开始"
+    },
+    {
         "parent": "",
         "ctl": "捕捉栅格设置",
         "cls": "sb-arrow",
@@ -242,11 +258,6 @@ PANELS = [
         "name": "应用菜单",
         "cls": "app-btn",
         "page": "应用菜单"
-    },
-    {
-        "name": "搜索命令",
-        "cls": "search-btn",
-        "page": "搜索命令"
     }
 ]
 
