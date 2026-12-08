@@ -346,20 +346,20 @@ def test_sub_panel_opens(probe, sub):
     判据是"结构变了"，不是"节点变多了"：功能区下拉会多出一批菜单项（节点涨），
     状态栏那种浮层会把功能区整块换掉（节点反而变少）。拿"涨"当判据会误杀后者。
     """
-    if sub["parent"]:  # 状态栏下拉在根页就有，功能区下拉要先回到父页
-        # 判据看页面标题（body），不看结构 diff：坐标点击常常只把窗口激活，diff 却因焦点变化
-        # 假装"成功"，于是后面的箭头在别的页里——只会报"定位不到"，看着像控件不存在。
-        body = sub.get("body", "")
-        for _ in range(3):
-            probe.press_escape(1)              # 上一条用例的弹层先收掉，否则会挡住功能区的箭头
-            probe.click_at(_tree(probe, "parent"), auto=sub["parent"])
-            if not body or _body(_tree(probe, "parent_ok").text) == body:
-                break
-        else:
-            raise AssertionError(("回父页失败", sub["parent"], body,
-                                  _body(_tree(probe, "parent_bad").text)))
+    # 每条都从首页重新出发，而不是信任上一条的收尾。
+    # 上一版这里是"ESC 一次 + 点父页 + 看标题"：ESC 发出去不检查有没有真收起，
+    # 上一条留下的面板浮层会盖住下一条要点的箭头——全量跑时有三条用例就这么挂的
+    # （点击后 diff 全 0，单独跑这三条 3/3 全过，128s）。
+    # 切一次页会收起挂在当前页上的浮层，而且 _goto 每步都验标题，比"发 ESC 猜它关了"可靠。
+    home = TABS[0] if TABS else None
+    if home:
+        _goto(probe, home["nav"], home["body"])
+    if sub["parent"] and sub.get("body") and (not home or sub["parent"] != home["nav"]):
+        _goto(probe, sub["parent"], sub["body"])
+    probe.press_escape(1)      # 悬停气泡也要收：它会成为"打开前"基线的一部分
     before = _tree(probe, "sub_before")
     before_sig = signature(before.text)
+    before_body = _body(before.text)
     opened = None
     tries: list[tuple] = []
     for i in range(2):                       # 第一次点击常常只把窗口激活，弹层不会开
@@ -373,10 +373,10 @@ def test_sub_panel_opens(probe, sub):
         if after.nodes >= 40 and sig != before_sig:
             opened = after
             break
-    # 失败信息要能分清三件事：点歪了（diff 全 0）、点到了但没弹层（diff>0 而签名不变）、
-    # 弹层开了又被别的东西盖住。只报 "155 → 155" 时这三种看起来一模一样，
-    # 只能靠猜去改用例——猜错的方向会把一条真问题修成偶发。
-    assert opened is not None, (sub["ctl"], before.nodes, tries)
+    # 失败信息要能分清四件事：点歪了（diff 全 0）、点到了但没弹层（diff>0 而签名不变）、
+    # 弹层开了又被别的东西盖住、以及最常见的——基线本身就不在该在的页上。
+    # 只报 "155 → 155" 时这四种看起来一模一样，只能靠猜去改用例。
+    assert opened is not None, (sub["ctl"], before.nodes, before_body, sub.get("body", ""), tries)
     probe.press_escape(2)                    # 收弹层用 ESC：浮层会把箭头节点替换掉，再点不一定收得回
 
 
