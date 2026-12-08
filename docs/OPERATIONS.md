@@ -10,7 +10,7 @@
 pwsh -NoProfile -File scripts\preflight.ps1     # 环境体检，先看有没有 FAIL
 pwsh -NoProfile -File scripts\moon-build.ps1    # 构建 cli + 放置 uia_bridge.dll
 pwsh -NoProfile -File scripts\p0-accept.ps1     # 最小真机验收（记事本）
-pwsh -NoProfile -File scripts\release-ready.ps1 # 九项门禁
+pwsh -NoProfile -File scripts\release-ready.ps1 # 十项门禁
 ```
 
 `preflight` 的 WARN 要读，它对应的正是踩过的坑：PATH 缺 System32（cmd 消失）、
@@ -62,7 +62,7 @@ pwsh -NoProfile -File scripts\test-product.ps1 -Target myapp -MaxSub 0
 | `ADMIT_FAIL` | 3 | python / 档案 / exe / 页面资产缺 | 修环境后重跑 |
 | `HARNESS_FAIL` | 4 | 采集崩、生成器崩、报告没写、树看不懂 | 报工具 bug，重试无用 |
 
-`GATE_FAIL <name>: …` 是门禁九项各自的红，`GATE_PASS` 才是绿；`RELEASE_READY: YES|NO`
+`GATE_FAIL <name>: …` 是门禁十项各自的红，`GATE_PASS` 才是绿；`RELEASE_READY: YES|NO`
 是总结论。任何一项没跑却说"跳过"——那就是假绿，按红了算。
 
 质量行这样读：
@@ -71,12 +71,18 @@ pwsh -NoProfile -File scripts\test-product.ps1 -Target myapp -MaxSub 0
 QUALITY tests=29 pass=29 … defects_new=0 defects_open=0
 STATE p=100.0% cΔ=n/a d=n/a e=n/a τ=0.07d tfb=1189.8s f=0.0%
 STATE_MISSING cΔ d e（…）
+SENSOR trust=true
 QUALITY_DEFECTS open=3 product=2 infra=1 | severity: blocker=1 major=2
 QUALITY_TOP D-003 blocker test_cad_pages::test_tab_reachable（切页不通…）
 ```
 
 `n/a` 是"这个分量算不出来"，不是 0。`infra` 的红是测试系统自己的事，
 别去改业务代码；`unrated` 说明 severity 规则没覆盖，先去补规则。
+
+`SENSOR trust=false` 时，**这一轮的 p 不许当趋势基点、也不许拿来宣布改进**：
+f ≥ 10%、采集 `partial=true`、有 `unopened`、有残留实例，四条中任一成立就算传感不可信。
+原因写在 [CONTROL-CARD.md](CONTROL-CARD.md) 的 R4/R5——测量本身不可信时，
+数字越好看越危险（0.1.32 就吃过一次：12 个下拉采成同一个页，`partial` 还说 false）。
 
 ## 五、并发
 

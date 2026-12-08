@@ -108,6 +108,10 @@ KIND_PRODUCT = "product"
 KIND_INFRA = "test-infra"
 KIND_UNKNOWN = "unclassified"
 
+# 不稳定率告警线：f 到这个水平，本轮通过率就不能当趋势基点了。
+# 10% 不是推导出来的数——本项目历史上 f 一直是 0，取一个"明显异常但不会天天响"的保守值。
+FLAKY_ALARM_PCT = 10.0
+
 # 严重度：只用于"先看哪条"，不参与通过率。顺序常量给排序用。
 SEV_BLOCKER = "blocker"
 SEV_MAJOR = "major"
@@ -282,6 +286,29 @@ def _parse_ts(s: str) -> float | None:
         return None
 
 
+def sensor_trust(flaky_rate: float, partial, unopened: int, leftover: int) -> tuple[bool, list[str]]:
+    """这一轮的 p 值不值得信。
+
+    p 是"观察到的结果"，但传感器自己也可能失真：
+    - f 高 → 同一输入两种结果，通过率是在噪声里挑出来的；
+    - partial / unopened → 有导航分支没采到，覆盖边界是猜的，漏掉的页面里可能就有失败；
+    - leftover → 上一轮进程没关干净，本轮可能连到旧实例，测的不是新构建。
+
+    trust=false 不等于"结果错"，而是"别拿这个 p 当趋势基点，也别拿它证明改进"。
+    阈值 10% 不是理论推导出来的，是本项目在 f 一直为 0 的情况下取的保守值，可调。
+    """
+    why: list[str] = []
+    if flaky_rate >= FLAKY_ALARM_PCT:
+        why.append(f"f={flaky_rate}%≥{FLAKY_ALARM_PCT:g}%")
+    if partial:
+        why.append("partial=页面未采全")
+    if unopened:
+        why.append(f"unopened={unopened}")
+    if leftover:
+        why.append(f"leftover={leftover}")
+    return (not why), why
+
+
 def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5) -> dict:
     """不稳定用例率 f：同一条用例在最近几轮里既通过又失败。
 
@@ -424,6 +451,11 @@ def main() -> int:
         "mttr_days": tau,
     }
 
+    # 传感可信度：先判这一轮的 p 能不能用，再谈它涨了还是跌了。
+    trust, trust_why = sensor_trust(fl["rate"], partial, unopened, a.leftover)
+    row["sensor_trust"] = trust
+    row["sensor_trust_why"] = trust_why
+
     prev = None
     trend = Path(a.trend)
     if trend.exists():
@@ -459,6 +491,12 @@ def main() -> int:
     print(f"STATE p={row['pass_rate']}% cΔ=n/a d=n/a e=n/a τ={_v(tau, 'd')} "
           f"tfb={row['duration_s']}s f={row['flaky_rate']}%")
     print("STATE_MISSING cΔ d e（cΔ 无行级覆盖映射；d 无统一代码量口径；e 无线上缺陷信号）")
+    if trust:
+        print("SENSOR trust=true")
+    else:
+        print(f"SENSOR trust=false reason={'；'.join(trust_why)}")
+        print("  本轮 p 只能看「是否全绿」，不能当趋势基点、也不能用来证明改进"
+              "（噪声大或覆盖有洞时，p 的涨跌解释不了原因）")
     if fl["flaky"]:
         print(f"QUALITY_NOTE 不稳定用例 {len(fl['flaky'])} 条（近 {fl['runs']} 轮里既过又挂）："
               + "、".join(fl["flaky"][:4]) + ("…" if len(fl["flaky"]) > 4 else ""))

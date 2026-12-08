@@ -150,6 +150,39 @@ def collect_tips(p: Probe, t, snap, nodes: list[dict], budget: int) -> dict:
             "skipped": max(0, len(cands) - limit)}
 
 
+def _root_rect(text: str) -> str:
+    """取控件树里根节点（e0）的窗口矩形。
+
+    所有坐标点击都是"相对窗口 rect + 快照里的相对位置"算出来的。窗口一旦被
+    最大化/移动，这份快照里的坐标就整体偏了，但点击照样会命中**某个**控件、
+    结构照样会变——于是判定为"打开成功"。踩过一次：CAD 启动后自己从
+    232,50,1688,989 切成 -8,-8,1928,1040，12 个下拉全部点到同一个面板标题上，
+    采回 12 份一样的树，页数还是 24，partial 还是 false。
+    """
+    for ln in text.splitlines():
+        if ln.startswith("e0|"):
+            parts = ln.split("|")
+            return parts[-1].strip() if parts else ""
+    return ""
+
+
+def wait_window_stable(p: Probe, tag: str = "winstable", tries: int = 8) -> str:
+    """等窗口矩形连续两次相同再开干。
+
+    应用启动后常有一小段"先按默认尺寸铺开、再切成最大化/记住的位置"的动作。
+    在这段里拍的第一张快照不能用来算坐标，否则后面每一次点击都错位。
+    """
+    last = ""
+    for _ in range(tries):
+        s = p.snap(tag)
+        rect = _root_rect(s.text) if s.nodes >= 20 else ""
+        if rect and rect == last:
+            return rect
+        last = rect
+        time.sleep(0.5)
+    return last
+
+
 def click_node(p: Probe, t, snap, node: dict, expect_body: str = "", strict: bool = True,
                tag: str = "nav") -> bool:
     """点一个导航控件，返回"结构是否真的变了"。
@@ -162,6 +195,13 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "", strict: boo
     下拉/箭头（`expect_body` 为空）允许不开：CAD 里确实有控件点了没反应，
     那是要记下来的事实，不是让整轮采集崩掉的理由。
     """
+    # 点之前核对窗口矩形：拿旧快照的坐标去点一个已经变形/搬家的窗口，
+    # 会"点中别的东西而且成功"，这是最坏的一种假绿——见 _root_rect 的说明。
+    want = _root_rect(snap.text) if snap.nodes >= 20 else ""
+    if want:
+        now = p.snap(tag + "_rect")
+        if now.nodes >= 20 and _root_rect(now.text) != want:
+            snap = now
     before_sig = signature(snap.text) if snap.nodes >= 20 else ""
     cur = snap
     for _ in range(3):
@@ -232,6 +272,10 @@ def main() -> int:
     try:
         p.launch()
         print(f"launch pid={p.pid} target={t.name} depth={t.depth}")
+        # 先等窗口形状稳定，再拍第一张用来算坐标的快照
+        rect = wait_window_stable(p)
+        if rect:
+            print(f"  window rect={rect}")
 
         base = p.wait_nodes(t.min_nodes, timeout=24.0, tag="00_root")
         if base.nodes < t.min_nodes:
@@ -282,7 +326,17 @@ def main() -> int:
             _, subs_here, _, _ = nav_candidates(page_nodes, t)
             limit = len(subs_here) if a.max_sub == 0 else a.max_sub
             cover["ribbon_subs"][0] += len(subs_here)
-            page_sig = page["signature"]
+            # 采子页之前重新取一次基线。tip 文本悬停会把 tooltip 节点留在树里，
+            # 拿当初 record 的快照当"打开前"的基准，就会把"tooltip 消失"当成"下拉打开了"，
+            # 于是 click_node 说成功、外面比较父页签名又说不成功——两边判据不一致，
+            # 同一批里最先采的几个入口就会莫名进 unopened（本轮实测 2/12 这样丢的）。
+            p.press_escape(1)
+            clean = p.snap(tag + "_clean")
+            if clean.nodes >= 20:
+                page["_snap"] = clean
+                page_sig = signature(clean.text)
+            else:
+                page_sig = page["signature"]
             for j, sub in enumerate(subs_here[:limit], 1):
                 sub_tag = f"{tag}_s{j}"
                 opened = click_node(p, t, page["_snap"], sub, strict=False)
@@ -316,6 +370,11 @@ def main() -> int:
                               lambda s: identity_of(model_nodes(s.text), t) in ("", home_body))
 
         # 状态栏下拉每页都有：只在根页收一次，避免同一批菜单反复占位
+        # 同上：先清掉可能残留的 tooltip，再取基线
+        p.press_escape(1)
+        clean_base = p.snap("back_home_clean")
+        if clean_base.nodes >= 20:
+            base = clean_base
         base_sig = signature(base.text)
         limit = len(status_subs) if a.max_sub == 0 else a.max_sub
         for j, sub in enumerate(status_subs[:limit], 1):
@@ -368,7 +427,21 @@ def main() -> int:
             rest = found - got - shut.get(k, 0)
             if rest > 0:
                 skipped[k] = rest
-        partial = bool(skipped) or bool(unopened)
+        # 同一父页下多个子入口"打开后完全一样"，最可能是它们全都没打开。
+        # 不同下拉对应不同菜单，结构不可能整整齐齐一致——这是共因信号，不是"重复页"。
+        # 用 60% 做门槛：真有一两个入口碰巧同构是正常的，一片全同不是。
+        suspect: list[tuple[str, int, int]] = []
+        by_parent: dict[str, list] = {}
+        for r in rows:
+            if r.get("parent"):
+                by_parent.setdefault(r["parent"], []).append(r)
+        for par, kids in by_parent.items():
+            if len(kids) < 3:
+                continue
+            _top_sig, top_n = Counter(k["signature"] for k in kids).most_common(1)[0]
+            if top_n >= 3 and top_n / len(kids) >= 0.6:
+                suspect.append((par, top_n, len(kids)))
+        partial = bool(skipped) or bool(unopened) or bool(suspect)
         index = {
             "target": t.name, "app": t.app, "depth": t.depth, "env": t.env, "pid": p.pid,
             "identity": t.identity, "deny": t.nav.deny,
@@ -382,6 +455,8 @@ def main() -> int:
                          for k, v in cover.items()},
             "partial": partial, "skipped": skipped,
             "unopened": [f"{k}: {label}" for k, label in unopened],
+            # 可疑：这些页记下来了，但同一父页下大多长得一模一样，先别当"已覆盖"
+            "suspect": [{"parent": par, "same_sig": n, "of": total} for par, n, total in suspect],
             # 图标按钮的提示文字按页存：页面资产里"这个按钮是什么"从此有出处，
             # 不是靠人猜图标形状。none 表示悬停了但确实不弹气泡（事实，不是漏采）。
             "tips": tips_of,
@@ -404,6 +479,10 @@ def main() -> int:
                  + "——属未验证覆盖，不等于不存在）" if partial else "（已采全）"), "",
               ("- 点了没反应的入口：" + "、".join(f"`{label}`" for _k, label in unopened)
                + "（点击后结构无变化，未当作页面存储；仍计为未覆盖）") if unopened else "- 点了没反应的入口：无",
+              ("- **可疑父页**：" + "、".join(
+                  f"`{par}` 下 {n}/{total} 个子入口结构完全相同" for par, n, total in suspect)
+               + "（不同下拉不可能同构，多半是全都没打开或坐标错位，先别当已覆盖）")
+              if suspect else "- 可疑父页：无",
               "",
               "| # | 页面 | 入口控件 | 节点 | 功能区 | 截图校验 | 截图 | 结构签名 |",
               "|---|---|---|---|---|---|---|---|"]
@@ -434,6 +513,11 @@ def main() -> int:
                "- 结构签名相同即视为同一页面；签名里不看坐标。",
                "- 危险入口（档案 deny + 关闭/保存/打开/新建/打印/导出/登录）不参与采集。", ""]
         (out / "pages.md").write_text("\n".join(md), encoding="utf-8")
+        for par, n, total in suspect:
+            # 单个父页一行，别塞进 PAGES_OK：这一行是"这次采集可能整体不可信"的告警，
+            # 下游只解析 PAGES_OK 的话会把它当普通的 partial 一带而过。
+            print(f"PAGES_SUSPECT parent={par} same_sig={n}/{total} "
+                  f"（不同下拉同构 → 多半没打开，别当已覆盖）")
         print(f"PAGES_OK pages={len(rows)} uniq={len(sigs)} partial={str(partial).lower()} "
               f"subs={cover['ribbon_subs'][1]}/{cover['ribbon_subs'][0]} "
               f"tips={sum(len(b.get('got', [])) for b in tips_of.values())} out={out}")

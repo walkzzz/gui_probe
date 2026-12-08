@@ -340,15 +340,22 @@ def test_sub_panel_opens(probe, sub):
     before = _tree(probe, "sub_before")
     before_sig = signature(before.text)
     opened = None
-    for _ in range(2):                       # 第一次点击常常只把窗口激活，弹层不会开
+    tries: list[tuple] = []
+    for i in range(2):                       # 第一次点击常常只把窗口激活，弹层不会开
         # 类名一起给：面板标题（绘制/修改）共用同一个样式类，而名字与所在 Group 重名，
         # 只按名字点会"定位不到唯一控件"——这不是用例写错，是控件本身必须以组合维度定位。
-        probe.click_at(_tree(probe, "sub_click"), name=sub["ctl"], cls=sub.get("cls", ""))
+        d = probe.click_at(_tree(probe, "sub_click"), name=sub["ctl"], cls=sub.get("cls", ""))
         after = _tree(probe, "sub_after")
-        if after.nodes >= 40 and signature(after.text) != before_sig:
+        sig = signature(after.text)
+        tries.append((i, d.get("added"), d.get("removed"), d.get("changed"), after.nodes,
+                      sig == before_sig))
+        if after.nodes >= 40 and sig != before_sig:
             opened = after
             break
-    assert opened is not None, (sub["ctl"], before.nodes, after.nodes, before_sig)
+    # 失败信息要能分清三件事：点歪了（diff 全 0）、点到了但没弹层（diff>0 而签名不变）、
+    # 弹层开了又被别的东西盖住。只报 "155 → 155" 时这三种看起来一模一样，
+    # 只能靠猜去改用例——猜错的方向会把一条真问题修成偶发。
+    assert opened is not None, (sub["ctl"], before.nodes, tries)
     probe.press_escape(2)                    # 收弹层用 ESC：浮层会把箭头节点替换掉，再点不一定收得回
 
 
@@ -392,10 +399,13 @@ def main() -> int:
                         env=index.get("env", {}), depth=int(index.get("depth", 14))),
             encoding="utf-8")
 
+    # 这里的 partial 必须跟 index.json 说的一致：只看 skipped 会把"有点了没反应"的采集
+    # 报成 partial=false，下游读一行日志就以为采全了（本工具自己踩过这个坑）。
     skipped = index.get("skipped") or {}
+    partial = bool(index.get("partial")) or bool(skipped)
     print(f"POINTS app={a.app} pages={len(pages)} points={len(points)} "
           f"p0={sum(1 for p in points if p['priority'] == 'P0')} "
-          f"partial={str(bool(skipped)).lower()}")
+          f"partial={str(partial).lower()}")
     return 0
 
 

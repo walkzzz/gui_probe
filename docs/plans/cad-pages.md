@@ -1,55 +1,53 @@
 # cad 页面测试点（控件树 + 截图推导）
 
-- 页面数：24（结构签名 17 种）
-- 标签页 6 / 子面板 15 / 顶栏面板 2
-- 测试点：29（P0 6 / P1 23）
-- 覆盖：标签页 6/6、功能区下拉 12/12、状态栏下拉 3/3、顶栏面板 2/2
+- 页面数：22（结构签名 16 种）
+- 标签页 6 / 子面板 13 / 顶栏面板 2
+- 测试点：27（P0 6 / P1 21）
+- 覆盖：标签页 6/6、功能区下拉 10/12、状态栏下拉 3/3、顶栏面板 2/2；点了没反应：`开始 / 绘制`、`开始 / 修改`
 
 ## 页面矩阵
 
 | 页面 | 入口控件 | 功能区 | 节点 | 结构签名 | 截图 |
 |---|---|---|---|---|---|
-| 根页面 | `-` | 开始 | 156 | `f30fcbc33f77` | ![00_root.png](../../draft/integrations/cad/pages/00_root.png) |
-| 开始 | `rbtab-home` | 开始 | 156 | `f30fcbc33f77` | ![01_rbtab-home.png](../../draft/integrations/cad/pages/01_rbtab-home.png) |
-| 开始 / 矩形 options | `rb-sm-arrow` | 开始 | 159 | `d8c448a01b4a` | ![01_rbtab-home_s1.png](../../draft/integrations/cad/pages/01_rbtab-home_s1.png) |
-| 开始 / 修剪 options | `rb-sm-arrow` | 开始 | 159 | `d8c448a01b4a` | ![01_rbtab-home_s2.png](../../draft/integrations/cad/pages/01_rbtab-home_s2.png) |
-| 开始 / 椭圆 options | `rb-sm-arrow` | 开始 | 160 | `ab8a5b8258f6` | ![01_rbtab-home_s3.png](../../draft/integrations/cad/pages/01_rbtab-home_s3.png) |
-| 开始 / 圆角 options | `rb-sm-arrow` | 开始 | 159 | `d8c448a01b4a` | ![01_rbtab-home_s4.png](../../draft/integrations/cad/pages/01_rbtab-home_s4.png) |
-| 开始 / 阵列 options | `rb-sm-arrow` | 开始 | 159 | `d8c448a01b4a` | ![01_rbtab-home_s5.png](../../draft/integrations/cad/pages/01_rbtab-home_s5.png) |
-| 开始 / 圆 options | `rb-lg-arrow` | 开始 | 162 | `2380f3a9d40c` | ![01_rbtab-home_s6.png](../../draft/integrations/cad/pages/01_rbtab-home_s6.png) |
-| 开始 / 圆弧 options | `rb-lg-arrow` | 开始 | 161 | `c83cf6af9596` | ![01_rbtab-home_s7.png](../../draft/integrations/cad/pages/01_rbtab-home_s7.png) |
-| 开始 / 文字 options | `rb-lg-arrow` | 开始 | 159 | `d8c448a01b4a` | ![01_rbtab-home_s8.png](../../draft/integrations/cad/pages/01_rbtab-home_s8.png) |
-| 开始 / 标注 options | `rb-lg-arrow` | 开始 | 163 | `649d59b6b606` | ![01_rbtab-home_s9.png](../../draft/integrations/cad/pages/01_rbtab-home_s9.png) |
-| 开始 / 测量 options | `rb-lg-arrow` | 开始 | 161 | `c83cf6af9596` | ![01_rbtab-home_s10.png](../../draft/integrations/cad/pages/01_rbtab-home_s10.png) |
-| 开始 / 绘制 | `rb-panel-title has-more` | 开始 | 161 | `c83cf6af9596` | ![01_rbtab-home_s11.png](../../draft/integrations/cad/pages/01_rbtab-home_s11.png) |
-| 开始 / 修改 | `rb-panel-title has-more` | 开始 | 164 | `70ee56918e9d` | ![01_rbtab-home_s12.png](../../draft/integrations/cad/pages/01_rbtab-home_s12.png) |
-| 插入 | `rbtab-insert` | 插入 | 86 | `2d33a33b31ee` | ![02_rbtab-insert.png](../../draft/integrations/cad/pages/02_rbtab-insert.png) |
-| 注释 | `rbtab-annotate` | 注释 | 101 | `67664438e94e` | ![03_rbtab-annotate.png](../../draft/integrations/cad/pages/03_rbtab-annotate.png) |
-| 视图 | `rbtab-view` | 视图 | 103 | `d5708277b858` | ![04_rbtab-view.png](../../draft/integrations/cad/pages/04_rbtab-view.png) |
-| 管理 | `rbtab-manage` | 管理 | 90 | `39d7e8963f54` | ![05_rbtab-manage.png](../../draft/integrations/cad/pages/05_rbtab-manage.png) |
-| 输出 | `rbtab-output` | 输出 | 84 | `d78e1cc94c2a` | ![06_rbtab-output.png](../../draft/integrations/cad/pages/06_rbtab-output.png) |
-| 状态栏 / 捕捉栅格设置 | `sb-arrow` | 开始 | 166 | `27b878568b4c` | ![s01_status1.png](../../draft/integrations/cad/pages/s01_status1.png) |
-| 状态栏 / 极轴追踪设置 | `sb-arrow` | 开始 | 167 | `aa98722a2dde` | ![s02_status2.png](../../draft/integrations/cad/pages/s02_status2.png) |
-| 状态栏 / 对象捕捉设置 | `sb-arrow` | 开始 | 171 | `404304b7fabb` | ![s03_status3.png](../../draft/integrations/cad/pages/s03_status3.png) |
-| 应用菜单 | `app-btn` | 开始 | 176 | `265e5e41bbb3` | ![08_app-btn.png](../../draft/integrations/cad/pages/08_app-btn.png) |
-| 搜索命令 | `search-btn` | - | 71 | `84b85feb69f2` | ![09_search-btn.png](../../draft/integrations/cad/pages/09_search-btn.png) |
+| 根页面 | `-` | 开始 | 155 | `c51e0b235145` | ![00_root.png](../../draft/integrations/cad/pages/00_root.png) |
+| 开始 | `rbtab-home` | 开始 | 155 | `c51e0b235145` | ![01_rbtab-home.png](../../draft/integrations/cad/pages/01_rbtab-home.png) |
+| 开始 / 矩形 options | `rb-sm-arrow` | 开始 | 158 | `e1d707788837` | ![01_rbtab-home_s1.png](../../draft/integrations/cad/pages/01_rbtab-home_s1.png) |
+| 开始 / 修剪 options | `rb-sm-arrow` | 开始 | 158 | `e1d707788837` | ![01_rbtab-home_s2.png](../../draft/integrations/cad/pages/01_rbtab-home_s2.png) |
+| 开始 / 椭圆 options | `rb-sm-arrow` | 开始 | 159 | `69965f51d3f2` | ![01_rbtab-home_s3.png](../../draft/integrations/cad/pages/01_rbtab-home_s3.png) |
+| 开始 / 圆角 options | `rb-sm-arrow` | 开始 | 158 | `e1d707788837` | ![01_rbtab-home_s4.png](../../draft/integrations/cad/pages/01_rbtab-home_s4.png) |
+| 开始 / 阵列 options | `rb-sm-arrow` | 开始 | 158 | `e1d707788837` | ![01_rbtab-home_s5.png](../../draft/integrations/cad/pages/01_rbtab-home_s5.png) |
+| 开始 / 圆 options | `rb-lg-arrow` | 开始 | 161 | `aac06a7cddcc` | ![01_rbtab-home_s6.png](../../draft/integrations/cad/pages/01_rbtab-home_s6.png) |
+| 开始 / 圆弧 options | `rb-lg-arrow` | 开始 | 160 | `e671a4401607` | ![01_rbtab-home_s7.png](../../draft/integrations/cad/pages/01_rbtab-home_s7.png) |
+| 开始 / 文字 options | `rb-lg-arrow` | 开始 | 158 | `e1d707788837` | ![01_rbtab-home_s8.png](../../draft/integrations/cad/pages/01_rbtab-home_s8.png) |
+| 开始 / 标注 options | `rb-lg-arrow` | 开始 | 162 | `fb53cf255255` | ![01_rbtab-home_s9.png](../../draft/integrations/cad/pages/01_rbtab-home_s9.png) |
+| 开始 / 测量 options | `rb-lg-arrow` | 开始 | 160 | `e671a4401607` | ![01_rbtab-home_s10.png](../../draft/integrations/cad/pages/01_rbtab-home_s10.png) |
+| 插入 | `rbtab-insert` | 插入 | 85 | `91701663a525` | ![02_rbtab-insert.png](../../draft/integrations/cad/pages/02_rbtab-insert.png) |
+| 注释 | `rbtab-annotate` | 注释 | 100 | `df6d7b232443` | ![03_rbtab-annotate.png](../../draft/integrations/cad/pages/03_rbtab-annotate.png) |
+| 视图 | `rbtab-view` | 视图 | 102 | `445a3b50c8e6` | ![04_rbtab-view.png](../../draft/integrations/cad/pages/04_rbtab-view.png) |
+| 管理 | `rbtab-manage` | 管理 | 89 | `557bef183982` | ![05_rbtab-manage.png](../../draft/integrations/cad/pages/05_rbtab-manage.png) |
+| 输出 | `rbtab-output` | 输出 | 83 | `cd272f5bb07b` | ![06_rbtab-output.png](../../draft/integrations/cad/pages/06_rbtab-output.png) |
+| 状态栏 / 捕捉栅格设置 | `sb-arrow` | 开始 | 165 | `08f4e6fa4ff0` | ![s01_status1.png](../../draft/integrations/cad/pages/s01_status1.png) |
+| 状态栏 / 极轴追踪设置 | `sb-arrow` | 开始 | 166 | `2c3b496dcec9` | ![s02_status2.png](../../draft/integrations/cad/pages/s02_status2.png) |
+| 状态栏 / 对象捕捉设置 | `sb-arrow` | 开始 | 170 | `2bcf14edca2f` | ![s03_status3.png](../../draft/integrations/cad/pages/s03_status3.png) |
+| 应用菜单 | `app-btn` | 开始 | 175 | `00b3580b4cec` | ![08_app-btn.png](../../draft/integrations/cad/pages/08_app-btn.png) |
+| 搜索命令 | `search-btn` | - | 71 | `d3aa348da35c` | ![09_search-btn.png](../../draft/integrations/cad/pages/09_search-btn.png) |
 
 ## 测试点
 
 | 优先级 | 测试点 | 页面 | 动作 | 断言 | 依据 |
 |---|---|---|---|---|---|
-| P0 | `tab-rbtab-home` | 开始 | 点标签页 rbtab-home | 功能区标题变成「开始」，结构 diff>=1 | 标签页是该页的唯一入口，156 个节点证明页面确实展开了 |
-| P1 | `inv-rbtab-home` | 开始 | 逐一点位查询 | 每个控件命中数 >=1 | 这一页有 104 个名字唯一的可交互控件，取前 6 个当页面指纹 |
-| P0 | `tab-rbtab-insert` | 插入 | 点标签页 rbtab-insert | 功能区标题变成「插入」，结构 diff>=1 | 标签页是该页的唯一入口，86 个节点证明页面确实展开了 |
-| P1 | `inv-rbtab-insert` | 插入 | 逐一点位查询 | 每个控件命中数 >=1 | 这一页有 47 个名字唯一的可交互控件，取前 6 个当页面指纹 |
-| P0 | `tab-rbtab-annotate` | 注释 | 点标签页 rbtab-annotate | 功能区标题变成「注释」，结构 diff>=1 | 标签页是该页的唯一入口，101 个节点证明页面确实展开了 |
-| P1 | `inv-rbtab-annotate` | 注释 | 逐一点位查询 | 每个控件命中数 >=1 | 这一页有 58 个名字唯一的可交互控件，取前 6 个当页面指纹 |
-| P0 | `tab-rbtab-view` | 视图 | 点标签页 rbtab-view | 功能区标题变成「视图」，结构 diff>=1 | 标签页是该页的唯一入口，103 个节点证明页面确实展开了 |
-| P1 | `inv-rbtab-view` | 视图 | 逐一点位查询 | 每个控件命中数 >=1 | 这一页有 50 个名字唯一的可交互控件，取前 6 个当页面指纹 |
-| P0 | `tab-rbtab-manage` | 管理 | 点标签页 rbtab-manage | 功能区标题变成「管理」，结构 diff>=1 | 标签页是该页的唯一入口，90 个节点证明页面确实展开了 |
-| P1 | `inv-rbtab-manage` | 管理 | 逐一点位查询 | 每个控件命中数 >=1 | 这一页有 48 个名字唯一的可交互控件，取前 6 个当页面指纹 |
-| P0 | `tab-rbtab-output` | 输出 | 点标签页 rbtab-output | 功能区标题变成「输出」，结构 diff>=1 | 标签页是该页的唯一入口，84 个节点证明页面确实展开了 |
-| P1 | `inv-rbtab-output` | 输出 | 逐一点位查询 | 每个控件命中数 >=1 | 这一页有 45 个名字唯一的可交互控件，取前 6 个当页面指纹 |
+| P0 | `tab-rbtab-home` | 开始 | 点标签页 rbtab-home | 功能区标题变成「开始」，结构 diff>=1 | 标签页是该页的唯一入口，155 个节点证明页面确实展开了 |
+| P1 | `inv-rbtab-home` | 开始 | 逐一点位查询 | 每个控件命中数 >=1 | 这一页有 103 个名字唯一的可交互控件，取前 6 个当页面指纹 |
+| P0 | `tab-rbtab-insert` | 插入 | 点标签页 rbtab-insert | 功能区标题变成「插入」，结构 diff>=1 | 标签页是该页的唯一入口，85 个节点证明页面确实展开了 |
+| P1 | `inv-rbtab-insert` | 插入 | 逐一点位查询 | 每个控件命中数 >=1 | 这一页有 46 个名字唯一的可交互控件，取前 6 个当页面指纹 |
+| P0 | `tab-rbtab-annotate` | 注释 | 点标签页 rbtab-annotate | 功能区标题变成「注释」，结构 diff>=1 | 标签页是该页的唯一入口，100 个节点证明页面确实展开了 |
+| P1 | `inv-rbtab-annotate` | 注释 | 逐一点位查询 | 每个控件命中数 >=1 | 这一页有 57 个名字唯一的可交互控件，取前 6 个当页面指纹 |
+| P0 | `tab-rbtab-view` | 视图 | 点标签页 rbtab-view | 功能区标题变成「视图」，结构 diff>=1 | 标签页是该页的唯一入口，102 个节点证明页面确实展开了 |
+| P1 | `inv-rbtab-view` | 视图 | 逐一点位查询 | 每个控件命中数 >=1 | 这一页有 49 个名字唯一的可交互控件，取前 6 个当页面指纹 |
+| P0 | `tab-rbtab-manage` | 管理 | 点标签页 rbtab-manage | 功能区标题变成「管理」，结构 diff>=1 | 标签页是该页的唯一入口，89 个节点证明页面确实展开了 |
+| P1 | `inv-rbtab-manage` | 管理 | 逐一点位查询 | 每个控件命中数 >=1 | 这一页有 47 个名字唯一的可交互控件，取前 6 个当页面指纹 |
+| P0 | `tab-rbtab-output` | 输出 | 点标签页 rbtab-output | 功能区标题变成「输出」，结构 diff>=1 | 标签页是该页的唯一入口，83 个节点证明页面确实展开了 |
+| P1 | `inv-rbtab-output` | 输出 | 逐一点位查询 | 每个控件命中数 >=1 | 这一页有 44 个名字唯一的可交互控件，取前 6 个当页面指纹 |
 | P1 | `sub-01_rbtab-home_s1` | 开始 / 矩形 options | 在「开始」里点开下拉「矩形 options」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-01_rbtab-home_s2` | 开始 / 修剪 options | 在「开始」里点开下拉「修剪 options」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-01_rbtab-home_s3` | 开始 / 椭圆 options | 在「开始」里点开下拉「椭圆 options」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
@@ -60,8 +58,6 @@
 | P1 | `sub-01_rbtab-home_s8` | 开始 / 文字 options | 在「开始」里点开下拉「文字 options」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-01_rbtab-home_s9` | 开始 / 标注 options | 在「开始」里点开下拉「标注 options」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-01_rbtab-home_s10` | 开始 / 测量 options | 在「开始」里点开下拉「测量 options」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
-| P1 | `sub-01_rbtab-home_s11` | 开始 / 绘制 | 在「开始」里点开下拉「绘制」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
-| P1 | `sub-01_rbtab-home_s12` | 开始 / 修改 | 在「开始」里点开下拉「修改」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-s01_status1` | 状态栏 / 捕捉栅格设置 | 在「根页面」里点开下拉「捕捉栅格设置」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-s02_status2` | 状态栏 / 极轴追踪设置 | 在「根页面」里点开下拉「极轴追踪设置」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-s03_status3` | 状态栏 / 对象捕捉设置 | 在「根页面」里点开下拉「对象捕捉设置」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
@@ -70,19 +66,15 @@
 
 ## 图标按钮（悬停提示取到的内容）
 
-- 取到提示 96 个、悬停无气泡 6 个。按钮在界面上只有一个图标，这里的内容是鼠标悬停读出来的，不是从图标猜的。
+- 取到提示 92 个、悬停无气泡 10 个。按钮在界面上只有一个图标，这里的内容是鼠标悬停读出来的，不是从图标猜的。
 
 | 页面 | 按钮 | 类名 | 提示文字 | 命令 |
 |---|---|---|---|---|
-| 00_root | 锁定图层 | `rb-sm icon-only` | 锁定图层 命令：LAYLCK | `LAYLCK` |
-| 00_root | 打开全部图层 | `rb-sm icon-only` | 打开全部图层 命令：LAYON | `LAYON` |
 | 00_root | 取消隔离 | `rb-sm icon-only` | 取消隔离 命令：LAYUNISO | `LAYUNISO` |
 | 00_root | 解冻全部图层 | `rb-sm icon-only` | 解冻全部图层 命令：LAYTHW | `LAYTHW` |
 | 00_root | 解锁图层 | `rb-sm icon-only` | 解锁图层 命令：LAYULK | `LAYULK` |
 | 00_root | 快速选择 | `rb-sm icon-only` | 快速选择 命令：QSELECT | `QSELECT` |
 | 00_root | 全选 | `rb-sm icon-only` | 全选 Ctrl+A 命令：SELECTALL | `SELECTALL` |
-| 00_root | 选择相似 | `rb-sm icon-only` | 选择相似 命令：SELECTSIMILAR | `SELECTSIMILAR` |
-| 00_root | 剪切 | `rb-sm icon-only` | 剪切 Ctrl+X 命令：CUTCLIP | `CUTCLIP` |
 | 00_root | 复制到剪贴板 | `rb-sm icon-only` | 复制到剪贴板 Ctrl+C 命令：COPYCLIP | `COPYCLIP` |
 | 00_root | 带基点复制 | `rb-sm icon-only` | 带基点复制 Ctrl+Shift+C 命令：COPYBASE | `COPYBASE` |
 | 01_rbtab-home | 删除 | `rb-sm icon-only` | 删除 命令：ERASE (E) | `ERASE` |
@@ -176,10 +168,14 @@
 | 00_root | 关闭图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
 | 00_root | 隔离图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
 | 00_root | 冻结图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
+| 00_root | 锁定图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
+| 00_root | 打开全部图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
+| 00_root | 选择相似 | `rb-sm icon-only` | — 悬停无气泡 | - |
+| 00_root | 剪切 | `rb-sm icon-only` | — 悬停无气泡 | - |
 
 ## 覆盖缺口
 
-- 7 页与其它页结构签名重复，需要人工确认是否真的同一页
+- 6 页与其它页结构签名重复，需要人工确认是否真的同一页
 - 对话框（新建图形/打开/保存）不在自动用例里：会弹系统窗口，挡住后续用例的窗口绑定
 - 画布（Document）只有坐标没有语义，几何正确性要靠 tools/draw.py 的像素 diff 单独验
 

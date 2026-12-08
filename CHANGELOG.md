@@ -9,6 +9,29 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.32] - 2026-12-08
+
+P23：控制卡——把"看起来在测"和"真的能改变动作"分开。
+
+读《钱学森工程控制论与软件工程全生命周期》后对着本项目逐条体检，最扎人的一条是：**若指标不能改变发布/修复/架构/资源决策，它只是仪表盘**。按这个标准重看 `STATE` 那一行，p / tfb / τ / f 四个数里只有 p 真的会拦发版：τ 只打印，f 只打 NOTE，`partial` 只标注。三个"有数"的指标其实是装饰。
+
+- 新增 `docs/CONTROL-CARD.md` + `docs/control-card.json`：15 条（12 loop / 3 dashboard），每条写清目标、传感、阈值、动作、归属和 `prove`。三条 dashboard（MTTR τ / severity 阻断 / 卡自身复审）连同"为什么还不能接动作"一起写明，不留空白。
+- 新增 `scripts/check-control-card.ps1` 并接入 `release-ready`（第 5 项，紧接 `md-links`）：`status=loop` 的项必须带 `prove: 文件@@字面串`，脚本回源码里查，查不到就是 `CARD_GAP` 并红。用字面匹配（`-SimpleMatch`），因为串里常含 `$Target` 这种真代码片段，正则会把 `$` 当锚点。这是这张卡不退化成一纸愿望清单的唯一机制——**先有动作，再写卡**。
+- `tools/quality.py` 新增 `SENSOR trust=true|false`：f ≥ 10%、`partial=true`、`unopened>0`、`leftover>0` 任一成立，就判本轮 p **不能当趋势基点、也不能用来证明改进**。以前 `delta_rate` 算得出来就直接用，"算得出"和"能用"没分开。10% 不是推导值，是 f 一直为 0 时取的保守值（`FLAKY_ALARM_PCT`，可调）。
+- `scripts/test-product.ps1` 的采集改为先 `Move-Item` 成 `pages.bak`，**采全且实例关干净才删**；`PAGES_REFUSED` / 无 `PAGES_OK` / `close` 残留三条失败路径都保留旧资产并打印恢复命令，`ADMIT_FAIL no-assets` 时提示"发现上一轮资产"。原来一句 `Remove-Item -Recurse -Force` 把旧资产清干净再开采，中途崩了两头空——运维动作也要有最小存活集合。
+- `Report-Quality` 的过滤前缀加 `SENSOR`（原来只放行 `QUALITY|STATE`，新行会被吞掉，属"加了输出没人看得见"）。
+- 踩坑记录：`param([string]$Card = ...)` 会让同作用域内 `$card` 的每次赋值被强制转成字符串（PowerShell 变量名不区分大小写），于是 `$card = ... | ConvertFrom-Json` 拿到的是 String、卡的 15 项全变成空字段。改名 `$CardPath` / `$cardData` 解决。
+- `tools/testpoints.py` 生成的 `test_sub_panel_opens` 换掉了失败信息：原来只报 `(控件名, 155, 155, 签名)`，"点歪了 / 点到了但没弹层 / 弹层被盖住"三种情况长得一模一样。现在逐次记录点击返回的 `added / removed / changed`、节点数、签名是否变化，失败时一次看清是哪一种。
+- `scripts/test-product.ps1` 输出钉成 UTF-8，并设 `PYTHONIOENCODING=utf-8`：后台重定向（`Start-Process -RedirectStandardOutput`）时 pwsh 默认按系统 OEM 码页（中文 936）写文件，事后按 UTF-8 读全是替换符——日志写了但读不回来，等于没有。
+- 实测（控制卡）：真卡 `CARD_OK loop=12 dashboard=3`；三张反例卡（prove 串不存在 / loop 无 prove / prove 指向不存在的文件）分别报 `CARD_GAP id=T2|T3|R4` 并 exit 1，门禁跟着红。采集护栏：全量跑时 `pages.bak` 在采集期间存在、采全并确认 `close killed=0` 后自动删除；`ADMIT_FAIL no-assets` 分支提示可用 `.bak` 恢复。
+- 本轮真正的产出是一个**假绿**，不是那 15 条卡。第一次全量报 `28 passed / 1 failed`（1210s），失败的是 `test_sub_panel_opens[测量 options]`，单跑两次都过（87s / 71s），差一步就记成 flaky 收工。回头查 `index.json` 才发现：12 个功能区下拉共用同一个签名 `6aa2fe93`、节点数全是 155/156，而 0.1.31 那份账本里它们各不相同（159–164）；翻出截图，一个菜单都没展开。`partial=false`、`unopened=[]`——**采集把"没打开"报成了"全采到"**。
+- 根因：CAD 启动后自己从窗口化（`232,50,1688,989`）切成最大化（`-8,-8,1928,1040`），父页快照里算出来的相对坐标整体作废，点击照样命中"某个"控件、结构照样变化，于是被判"打开成功"。`signature()` 不看坐标，却对窗口宽度敏感（功能区溢出后结构不同），两种状态下同一页签名不同，`partial` 的判定（`signature(sub) == page_sig`）跟着失效。
+- 采集器修三处：① `wait_window_stable()`——连续两次 rect 相同才拍基准快照；② `click_node()` 点击前核对 rect，不一致就重新 snap 并重算期望签名；③ 采完按父页分组做共因检查，同签名子页 ≥3 且占比 ≥60% 就报 `PAGES_SUSPECT parent=… same_sig=n/m`、写进 `index.json` 的 `suspect` 并置 `partial=true`。第三条是这次真正想留下的：**"点了有反应"不等于"点对了地方"**。
+- 另修两处 tip 基线污染：`ribbon_subs` / `status_subs` 循环前先 ESC 收浮层、重新 snap 当基线。取图标 tooltip 时悬停会把气泡节点留在树里，拿悬停前的快照对照会把"tooltip 消失"读成"下拉打开了"，而外层再拿父页签名一比又不等——内外两套基线互相打脸，一批里最先采的入口就莫名进 `unopened`。
+- 三次采集实测：24 页 / 13 签名 / `partial=false`（假绿）→ 19 页 / 14 签名 / `true` → **22 页 / 16 签名 / `true`**，`unopened` 只剩 `绘制`、`修改` 两个 `rb-panel-title has-more`。第三次 `suspect=[]`、`close killed=7`，状态栏三个下拉从 155 节点变成 165/166/170，证明 tip 基线修复有效。前两轮资产留成 `pages.bad` / `pages.bad2` 作证据，没删。
+- 按 22 页重新生成套件：27 个测试点（P0=6）。产品层复用这份资产重跑：`26 passed / 1 failed`（1187s）。失败的是 `test_tab_reachable[rbtab-insert]`——三次点击后页面标题仍是「开始」，属已钉成 `test-infra` 的顺序依赖老问题（`_goto` 本身有 3 次重试，重试完还不行就是环境把焦点留在别处），f=6.9%，没有当产品缺陷。
+- `SENSOR trust=false reason=partial=页面未采全；unopened=2` —— 这条新判据上线的第一轮就把自己这轮的数字判成不可信，并且明确说了 96.3% 不能当趋势基点。这是它该有的行为：**测量装置先自证清白，再谈被测对象**。
+
 ## [0.1.31] - 2026-12-08
 
 P22：往生产级——先能一眼看清环境，再保证同一时间只有一个人在跑。

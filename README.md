@@ -138,14 +138,15 @@ scripts\test-affected.ps1              # 按改动给出该跑哪一段（加 -R
 ```
 
 完整操作流程、红灯含义与故障速查见 [docs/OPERATIONS.md](docs/OPERATIONS.md)；
-质量口径（四层模型、状态向量、缺陷分桶与严重度）见 [docs/QUALITY-CONTROL.md](docs/QUALITY-CONTROL.md)。
+质量口径（四层模型、状态向量、缺陷分桶与严重度）见 [docs/QUALITY-CONTROL.md](docs/QUALITY-CONTROL.md)；
+**每个指标能改变哪次动作**见 [docs/CONTROL-CARD.md](docs/CONTROL-CARD.md)（`status=loop` 的项由 `check-control-card.ps1` 回源码校验，写空话会被门禁拦）。
 
 ## 门禁与发版
 
 迭代固定顺序：改代码 → `check-deny-warn` → `check-bridge` → `check-tests` → `check-coverage` → 端到端。最终由 `release-ready` 一票通过：
 
 ```powershell
-scripts\release-ready.ps1              # 9 个门禁：deny-warn / version / sleep / md-links / bridge / tests / coverage / site / replay
+scripts\release-ready.ps1              # 10 个门禁：deny-warn / version / sleep / md-links / control-card / bridge / tests / coverage / site / replay
 scripts\release-ready.ps1 -WithE2E     # 再加 p0-accept + compare-models
 scripts\release-ready.ps1 -WithCase    # 再加 case-accept：正向用例必须全过 + 反例必须红
 scripts\release-ready.ps1 -WithGen     # 再加 gen-accept：生成的骨架必须可解析且能跑通

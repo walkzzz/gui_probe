@@ -38,6 +38,14 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+# 后台跑（Start-Process -RedirectStandardOutput）时，pwsh 默认按系统 OEM 码页（中文是 936）写文件，
+# 事后按 UTF-8 读就是一片替换符，日志等于没有——传感设备自己先失真了。
+# 钉成 UTF-8 后，本脚本产生的日志文件可以直接 Get-Content 读。
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+# 上面改了控制台编码，子进程（python）也必须同频，否则它输出的中文会被按 UTF-8 解码成乱码。
+# 只影响错误消息的可读性，不影响 PAGES_OK / passed 这些 ASCII 正则的判定。
+$env:PYTHONIOENCODING = "utf-8"
+
 $python = "C:\Users\Administrator\AppData\Local\Doubao\User Data\sandbox_runtime\bases\fa694f517e5995233c80a9a8db5212c2\python\python.exe"
 if (-not (Test-Path $python)) { Write-Output "ADMIT_FAIL target=$Target reason=python-missing"; exit 3 }
 
@@ -148,25 +156,35 @@ function Report-Quality {
   if (-not $junit -or -not (Test-Path $junit)) { return }
   $qOut = (& $python "$root\tools\quality.py" --junit $junit --assets $pagesDir --target $Target --leftover 0 2>&1 | Out-String)
   foreach ($ln in ($qOut.Trim() -split "`n")) {
-    if ($ln -match "^(QUALITY|QUALITY_|STATE|STATE_)") { Write-Output ("  " + $ln.Trim()) }
+    if ($ln -match "^(QUALITY|STATE|SENSOR)") { Write-Output ("  " + $ln.Trim()) }
   }
 }
 
 try {
   if (-not $SkipCapture) {
-    # 资产目录先清空：上一轮残留的 png/txt 会混进这一轮的页面矩阵（旧状态栏截图曾这样混进来）
-    if (Test-Path $pagesDir) { Remove-Item -LiteralPath $pagesDir -Recurse -Force }
+    # 采集会清空资产目录。这是一次不可逆动作：采集中途崩了，旧资产没了、新的也没采全，
+    # 手里就什么都没有。所以先把旧目录整体挪成 .bak，采全了才删；失败就留着并给恢复命令。
+    # （AWS S3 2017 的教训：运维动作也要有"最小存活集合"，不能一条命令把安全边界打穿。）
+    $pagesBak = "$pagesDir.bak"
+    if (Test-Path -LiteralPath $pagesBak) { Remove-Item -LiteralPath $pagesBak -Recurse -Force }
+    if (Test-Path -LiteralPath $pagesDir) {
+      Move-Item -LiteralPath $pagesDir -Destination $pagesBak -Force
+      Write-Output ("  capture 旧资产已移到 {0}（采集成功才删）" -f (Split-Path -Leaf $pagesBak))
+    }
     # 1) 采页面（含子面板）：pages.py 自己 launch / close，异常也走 finally 收尾
     $capOut = (& $python "$root\tools\pages.py" --target $Target --app $appArg --out $pagesDir --max-sub $MaxSub 2>&1 | Out-String)
     if ($capOut -match "PAGES_REFUSED reason=(\S+)") {
       # 一个导航入口都没找到：这不是"产品只有一个页面"，是我们没看懂它的树。
       # 属工具/规则的故障（HARNESS），不是准入也不是准出——重试没用，得改 depth / nav 规则。
       Write-Output ("HARNESS_FAIL reason=pages-refused detail={0} target={1}" -f $Matches[1], $Target)
+      Write-Output ("  旧资产未删：{0}（恢复：Move-Item '{0}' '{1}' -Force）" -f $pagesBak, $pagesDir)
       Write-Output $capOut
       exit 4
     }
     if ($capOut -notmatch "PAGES_OK pages=(\d+) uniq=(\d+)") {
-      Write-Output "HARNESS_FAIL target=$Target reason=capture"; Write-Output $capOut; exit 4
+      Write-Output "HARNESS_FAIL target=$Target reason=capture"
+      Write-Output ("  旧资产未删：{0}（恢复：Move-Item '{0}' '{1}' -Force）" -f $pagesBak, $pagesDir)
+      Write-Output $capOut; exit 4
     }
     $pages = [int]$Matches[1]
     Write-Output ("  capture pages={0} uniq={1}" -f $pages, $Matches[2])
@@ -175,12 +193,19 @@ try {
       Write-Output "  capture partial=true（有导航分支未采集，测试点文档已标注覆盖边界）"
     }
     if ($capOut -notmatch "close killed=(\d+)") {
-      Write-Output "HARNESS_FAIL target=$Target reason=capture-leftover"; Write-Output $capOut; exit 4
+      Write-Output "HARNESS_FAIL target=$Target reason=capture-leftover"
+      Write-Output ("  旧资产未删：{0}（恢复：Move-Item '{0}' '{1}' -Force）" -f $pagesBak, $pagesDir)
+      Write-Output $capOut; exit 4
     }
+    # 采全了、实例也关干净了：旧资产这时才可以丢
+    if (Test-Path -LiteralPath $pagesBak) { Remove-Item -LiteralPath $pagesBak -Recurse -Force }
   }
   if (-not (Test-Path "$pagesDir\index.json")) {
     # 没有资产：要么没跑过采集就 -SkipCapture，要么采集被删了。前置条件不满足，不是产品问题。
     Write-Output "ADMIT_FAIL target=$Target reason=no-assets path=$pagesDir"
+    if (Test-Path -LiteralPath "$pagesDir.bak") {
+      Write-Output ("  发现上一轮资产：{0}.bak（恢复：Move-Item '{0}.bak' '{0}' -Force）" -f $pagesDir)
+    }
     exit 3
   }
   $pages = [int](@((Get-Content "$pagesDir\index.json" -Raw | ConvertFrom-Json).pages).Count)

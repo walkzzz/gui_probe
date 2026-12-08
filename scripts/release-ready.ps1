@@ -81,6 +81,9 @@ Invoke-Gate "deny-warn" "scripts/check-deny-warn.ps1" @()
 Invoke-Gate "version" "scripts/sync-version.ps1" @("-Check")
 Invoke-Gate "sleep" "scripts/check-sleep.ps1" @()
 Invoke-Gate "md-links" "scripts/check-md-links.ps1" @()
+# 控制卡：docs/control-card.json 里每一条 status=loop 的指标，都必须能在源码里查到那次动作。
+# 没有这一项，控制卡就只是一张"写着我们会怎么办"的表——正是它自己要防的那种假绿。
+Invoke-Gate "control-card" "scripts/check-control-card.ps1" @()
 Invoke-Gate "bridge" "scripts/check-bridge.ps1" @()
 Invoke-Gate "tests" "scripts/check-tests.ps1" @()
 
