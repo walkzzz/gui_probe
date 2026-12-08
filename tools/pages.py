@@ -120,7 +120,8 @@ def record(p: Probe, t, tag: str, idx: int, name: str, nav: str, parent: str,
         "dedup": sigs.get(dedup_key),
         "raw": str(snap.raw), "model": str(snap.model),
         "png": shot["png"], "overlay": shot["overlay"], "_snap": snap,
-        "verdict": shot["verdict"], "in_window": shot["in_window"],
+        "verdict": shot["verdict"], "shot_reason": shot.get("reason", ""),
+        "in_window": shot["in_window"],
     }
     sigs.setdefault(dedup_key, tag)
     rows.append(row)
@@ -202,7 +203,7 @@ def wait_window_stable(p: Probe, tag: str = "winstable", tries: int = 8) -> str:
     return last
 
 
-def click_node(p: Probe, t, snap, node: dict, expect_body: str = "", strict: bool = True,
+def click_node(p: Probe, t, snap, node: dict, expect_body: str = "",
                tag: str = "nav") -> bool:
     """点一个导航控件，返回"结构是否真的变了"。
 
@@ -262,9 +263,15 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "", strict: boo
     if expect_body:
         seen = identity_of(model_nodes(cur.text), t) if cur.nodes >= 20 else ""
         raise ProbeError(f"点完没到目标页：期望「{expect_body}」实际「{seen}」")
-    if strict:
-        raise ProbeError(f"点了没变化：{node['name'] or node['auto'] or node['class']}")
-    return False
+    # 失败原因必须带出来。账本上只写一个 "unopened"，下一轮没人知道它是
+    # "没弹层"、"弹了又被收掉"、还是"树塌到 40 以下"——三种事的处置完全不同。
+    # 降级（不抛）由 try_click 决定，这里只负责把"为什么"构造好。
+    thin = cur.nodes < 40
+    sig_moved = signature(cur.text) != before_sig
+    raise ProbeError(
+        f"点了没变化：{node['name'] or node['auto'] or node['class']}"
+        f"（nodes {snap.nodes}→{cur.nodes}，"
+        f"{'树太薄不足 40' if thin else ('签名变了但不足判据' if sig_moved else '节点数与签名都没变')}）")
 
 
 def try_click(p: Probe, t, snap, node: dict, expect_body: str = "", tag: str = "nav")\
@@ -276,9 +283,9 @@ def try_click(p: Probe, t, snap, node: dict, expect_body: str = "", tag: str = "
     就是这么崩的：`搜索命令` 那一下定位不到，整轮 22 页全没落盘。
     """
     try:
-        return click_node(p, t, snap, node, expect_body=expect_body, strict=False, tag=tag), ""
+        return click_node(p, t, snap, node, expect_body=expect_body, tag=tag), ""
     except ProbeError as e:
-        return False, str(e).replace("\n", " ")[:120]
+        return False, str(e).replace("\n", " ")[:160]
 
 
 def main() -> int:
@@ -412,7 +419,8 @@ def main() -> int:
                 if signature(sub_snap.text) == page_sig:
                     # 等到超时结构也没变：这是"没打开"，不是"和父页一样"。
                     # 记进未采清单——存成一张同签名的页，等于把漏采抹平成"重复页"。
-                    unopened.append(("ribbon_subs", f"{tab['name']} / {sub['name']}"))
+                    unopened.append(("ribbon_subs", f"{tab['name']} / {sub['name']}"
+                                     f"（点了没变化，签名仍等于父页 {page_sig[:12]}，{sub_snap.nodes} 节点）"))
                     p.press_escape(1)
                     continue
                 record(p, t, sub_tag, i, f"{tab['name']} / {sub['name']}",
@@ -492,7 +500,8 @@ def main() -> int:
             sub_snap = wait_until(p, tag,
                                   lambda s: s.nodes >= 40 and signature(s.text) != base_sig)
             if signature(sub_snap.text) == base_sig:
-                unopened.append(("status_subs", f"状态栏 / {sub['name']}"))
+                unopened.append(("status_subs", f"状态栏 / {sub['name']}"
+                                    f"（点了没变化，签名仍等于根页 {base_sig[:12]}，{sub_snap.nodes} 节点）"))
                 p.press_escape(1)
                 continue
             row = record(p, t, tag, 0, f"状态栏 / {sub['name']}", sub["auto"] or sub["class"], "00_root",
@@ -515,6 +524,13 @@ def main() -> int:
                 continue
             panel_snap = wait_until(p, tag,
                                     lambda s: s.nodes >= 40 and signature(s.text) != base_sig)
+            if signature(panel_snap.text) == base_sig:
+                # 和功能区下拉同一口径：没打开的弹层不能记成一页。
+                # 记了就会变成"与根页同签名的一页"，页数看着齐、实际少一页。
+                unopened.append(("panels", f"顶栏 / {panel['name']}"
+                                           f"（点了没变化，签名仍等于根页 {base_sig[:12]}，{panel_snap.nodes} 节点）"))
+                p.press_escape(2)
+                continue
             row = record(p, t, tag, base_idx + j, panel["name"], panel["auto"] or panel["class"], "",
                    sigs, rows, snap=panel_snap, entry_cls=panel["class"],
                    parent_text=base.text)
@@ -619,7 +635,8 @@ def main() -> int:
         for r in rows:
             png = Path(r["png"]).name
             md.append(f"| {r['idx']} | {r['name']} | `{r['nav_auto'] or '-'}` | {r['nodes']} | "
-                      f"{r['body'] or '-'} | {r['verdict']} | ![{png}]({png}) | "
+                      f"{r['body'] or '-'} | {r['verdict']}"
+                      f"{'(' + r['shot_reason'] + ')' if r.get('shot_reason') else ''} | ![{png}]({png}) | "
                       f"`{'Δ' + r['delta_signature'] if r['delta_signature'] else r['signature']}`"
                       f"{'' if not r['dedup'] else ' (同 ' + r['dedup'] + ')'} |")
         md += ["", "## 图标按钮的提示文字（悬停取得）", ""]
@@ -642,6 +659,9 @@ def main() -> int:
                "- 页面来源是导航控件（TabItem / 功能区 `*-arrow` 与面板标题 / 状态栏 `sb-arrow` / 顶栏面板），不是人工列举。",
                "- 产品差异（exe、深度、环境变量、导航类名、页面身份列）都在 `targets/<name>.json`，本工具不认识具体产品。",
                "- 结构签名相同即视为同一页面；签名里不看坐标。",
+               "- 截图校验三档：`OK`（节点都在窗口内、可点节点不纯色）、`SCROLLED`（有节点滚出视口，"
+               "如模态里的长命令列表；可见的可点节点都真的画出来了）、`SUSPECT`（可点节点大片纯色，"
+               "说明树里有屏幕没有的伪节点，或这一帧截到了别的窗口）。",
                "- 危险入口（档案 deny + 关闭/保存/打开/新建/打印/导出/登录）不参与采集。", ""]
         (out / "pages.md").write_text("\n".join(md), encoding="utf-8")
         for par, n, total in suspect:
@@ -658,7 +678,9 @@ def main() -> int:
               f"tips={sum(len(b.get('got', [])) for b in tips_of.values())} "
               # 重试次数是悬停传感的健康度：这个数大了说明第一遍悬停不可靠，
               # 而不是"产品没有提示"。单列出来，别混进 tips 总数。
-              f"retry={sum(len(b.get('retried', [])) for b in tips_of.values())} out={out}")
+              f"retry={sum(len(b.get('retried', [])) for b in tips_of.values())} "
+              # 截图校验的"有解释的黄灯"单独计数：它不该和"真的可疑"混在一起
+              f"scrolled={sum(1 for r in rows if r['verdict'] == 'SCROLLED')} out={out}")
         return 0
     finally:
         try:

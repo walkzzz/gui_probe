@@ -248,7 +248,9 @@ def main() -> int:
     res = evaluate(img)
     for _ in range(2):
         checked, flat, outside, _ov = res
-        if outside == 0 and checked > 0 and len(flat) < checked:
+        # 重试只对"纯色可点节点太多"有意义——那通常是截到了别的窗口或者动画还没画完。
+        # outside 重试不会变（滚出视口的项本来就在窗外），别为它白等。
+        if checked > 0 and len(flat) <= max(3, round(checked * 0.4)):
             break
         if args.pid and hwnd:
             bring_to_front(hwnd)
@@ -264,13 +266,26 @@ def main() -> int:
         drop_topmost(hwnd)
 
     flat_budget = max(3, round(checked * 0.4))
-    verdict = "OK" if out_of_window == 0 and len(flat) <= flat_budget else "SUSPECT"
+    # 三档而不是两档：`搜索命令` 那种模态里有一张长命令列表，滚出视口的项
+    # 在树里有坐标、屏幕上确实没有——这时 outside 必然 > 0，但它不是缺陷。
+    # 只报 SUSPECT 就等于每轮亮一盏没人看得懂的黄灯（实测连续三轮都亮着）。
+    # 所以把"有节点在视口外、可见节点却都画出来了"单列成 SCROLLED，并写明原因；
+    # 真正可疑的（纯色可点节点超预算，说明树里有屏幕没有的伪节点）才叫 SUSPECT。
+    if len(flat) > flat_budget:
+        verdict, reason = "SUSPECT", f"flat={len(flat)}/{checked}"
+    elif out_of_window > 0 and checked > 0:
+        verdict, reason = "SCROLLED", f"outside={out_of_window}"
+    elif checked == 0:
+        verdict, reason = "SUSPECT", "no-clickable-nodes"
+    else:
+        verdict, reason = "OK", ""
     print(f"shot {args.out} size={w}x{h} frame={frame}")
     print(f"nodes={len(nodes)} in_window={len(nodes) - out_of_window} interactive={checked} flat={len(flat)}")
     if flat:
         print("flat_nodes " + ", ".join(flat[:8]))
-    print(f"SHOT_MATCH nodes={len(nodes)} in_window={len(nodes) - out_of_window} flat={len(flat)} verdict={verdict}")
-    return 0 if verdict == "OK" else 1
+    print(f"SHOT_MATCH nodes={len(nodes)} in_window={len(nodes) - out_of_window} flat={len(flat)} "
+          f"verdict={verdict}" + (f" reason={reason}" if reason else ""))
+    return 0 if verdict in ("OK", "SCROLLED") else 1
 
 
 if __name__ == "__main__":

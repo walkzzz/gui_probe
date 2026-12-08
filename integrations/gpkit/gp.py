@@ -506,7 +506,7 @@ class Probe:
         if "verdict=SUSPECT" in out:
             time.sleep(0.4)
             out = once()
-        m = re.search(r"SHOT_MATCH nodes=(\d+) in_window=(\d+) flat=(\d+) verdict=(\w+)", out)
+        m = re.search(r"SHOT_MATCH nodes=(\d+) in_window=(\d+) flat=(\d+) verdict=(\w+)(?: reason=(\S+))?", out)
         if not m:
             raise ProbeError(f"shot 输出不可解析：{out}")
         return {
@@ -514,6 +514,9 @@ class Probe:
             "in_window": int(m.group(2)),
             "flat": int(m.group(3)),
             "verdict": m.group(4),
+            # SCROLLED 这类判定必须带原因（outside=32 之类），
+            # 否则账本里留下的只是一个"有人看不懂它为什么亮"的黄灯。
+            "reason": m.group(5) or "",
             "png": str(out_png),
             "overlay": str(overlay),
             "raw_output": out,
