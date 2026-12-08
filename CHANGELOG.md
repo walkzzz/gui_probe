@@ -9,6 +9,16 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.31] - 2026-12-08
+
+P22：往生产级——先能一眼看清环境，再保证同一时间只有一个人在跑。
+
+- 新增 `scripts/preflight.ps1`：环境体检 16 项，一次说清"这台机器能不能跑"。覆盖工具链（powershell / python + pytest / node / git / moon / cargo / msvc）、PATH 里有没有 System32（踩过的坑）、交互式桌面在不在、8788 端口、运行锁、残留进程（cad / notepad / paint / cli）、pages 资产完整性（页数 / partial / unopened）、最近一次产品报告时间、磁盘余量。每项打 `OK` / `WARN` / `FAIL`，末行 `PREFLIGHT_OK` 或 `PREFLIGHT_FAIL warn=N fail=M`，`-Quiet` 只留 WARN/FAIL。
+- `scripts/test-product.ps1` 新增运行互斥：`draft/.run.lock` 记 `pid / since / task`，第二个进程直接 `PRODUCT_REFUSED reason=runner-busy` 并退出 2。持锁进程已死时自动接管并打印 `stale lock … 接管`，`finally` 里只删自己那把锁。理由：采集会清空资产目录、套件抢前台和 8788、报告互相覆盖——并发跑出来的两份结果都不可信，而且很难从日志看出是并发导致的。
+- 新增 `docs/OPERATIONS.md`：第一次上手、按改动选档、新产品从零到绿、红灯怎么读（前缀 × 退出码表）、并发与锁、发版 checklist、常见故障速查。README 增加"上手（先读这个）"指向它。
+- 体检不进门禁：环境缺的时候门禁各段本来就会红，再叠一遍只是噪音。`preflight` 的定位是"动手前 3 秒看清环境"，不是第五道闸。
+- 实测：`preflight` 全绿 `PREFLIGHT_OK warn=0`；`-Quiet` 只输出异常项；硬塞一把活锁 → `PRODUCT_REFUSED reason=runner-busy pid=…` exit 2；死 pid 的锁 → `stale lock … 接管` 并继续（用 `-SkipCapture` + 临时移走 pages 验证到 `ADMIT_FAIL no-assets` exit 3，锁已释放，pages 已还原）。
+
 ## [0.1.30] - 2026-12-07
 
 P21：变更影响选层——改一行文档不该等 20 分钟。

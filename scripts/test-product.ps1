@@ -71,6 +71,37 @@ $suite = "$suiteDir\test_${Target}_pages.py"
 $reportDir = "$root\draft\reports"
 New-Item -ItemType Directory -Force -Path $reportDir, $suiteDir | Out-Null
 
+# 运行互斥：同一时间只允许一个产品流水线在跑。
+# 为什么必须锁：采集会清空 pages 目录、套件会抢前台和 8788、报告会互相覆盖。
+# 两个进程同时跑，结果不是"更快"，是两份都不可信（而且很难看出是并发导致的）。
+$lockPath = "$root\draft\.run.lock"
+function Get-RunLock {
+  if (Test-Path -LiteralPath $lockPath) {
+    $old = $null
+    try { $old = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json } catch { }
+    if ($old -and $old.pid) {
+      $holder = Get-Process -Id ([int]$old.pid) -ErrorAction SilentlyContinue
+      if ($holder) {
+        Write-Output ("PRODUCT_REFUSED reason=runner-busy pid={0} since={1} task={2}" -f $old.pid, $old.since, $old.task)
+        Write-Output ("  另一个测试进程正在跑。并发跑出来的两份结果都不可信；等它结束，或确认它已死再删 {0}" -f $lockPath)
+        exit 2
+      }
+      Write-Output ("  stale lock pid={0} 进程已不在，接管" -f $old.pid)
+    }
+  }
+  $me = @{ pid = $PID; since = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss"); task = "test-product:$Target" } |
+        ConvertTo-Json -Compress
+  Set-Content -LiteralPath $lockPath -Value $me -Encoding UTF8
+}
+function Release-RunLock {
+  if (-not (Test-Path -LiteralPath $lockPath)) { return }
+  try {
+    $cur = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
+    if ([int]$cur.pid -eq $PID) { Remove-Item -LiteralPath $lockPath -Force }
+  } catch { }
+}
+Get-RunLock
+
 # 0) 归属检查：正在跑的同名实例可能是用户自己开着的。杀掉它 = 丢未保存内容，
 #    而且 launch 会把"新窗口"交给它（单实例应用），基线从第一步就是错的。
 $exeStem = [IO.Path]::GetFileNameWithoutExtension($exeName)
@@ -197,5 +228,6 @@ try {
 }
 finally {
   Clear-Ours | Out-Null
+  Release-RunLock
   Report-Quality
 }

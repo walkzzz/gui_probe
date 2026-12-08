@@ -129,6 +129,17 @@ nodes=14 truncated=false depth=2 capped=true weak=4
 
 模型 wire 是文本、每行一个节点（`e0|role|type|name|class|auto|l,t,r,b`），DFS 前序重编号，所以两次运行可直接 `diff`。等待全部走 `core/wait.mbt`（`wait_until`/`settle`），`uia_stub.c` 的 `gpw_sleep` 是唯一睡眠出口。
 
+## 上手（先读这个）
+
+```powershell
+scripts\preflight.ps1                  # 环境体检：工具链 / 桌面会话 / 端口 / 残留 / 资产
+scripts\moon-build.ps1                 # 构建
+scripts\test-affected.ps1              # 按改动给出该跑哪一段（加 -Run 执行）
+```
+
+完整操作流程、红灯含义与故障速查见 [docs/OPERATIONS.md](docs/OPERATIONS.md)；
+质量口径（四层模型、状态向量、缺陷分桶与严重度）见 [docs/QUALITY-CONTROL.md](docs/QUALITY-CONTROL.md)。
+
 ## 门禁与发版
 
 迭代固定顺序：改代码 → `check-deny-warn` → `check-bridge` → `check-tests` → `check-coverage` → 端到端。最终由 `release-ready` 一票通过：
