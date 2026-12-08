@@ -258,6 +258,11 @@ PANELS = [
         "name": "应用菜单",
         "cls": "app-btn",
         "page": "应用菜单"
+    },
+    {
+        "name": "搜索命令",
+        "cls": "search-btn",
+        "page": "搜索命令"
     }
 ]
 

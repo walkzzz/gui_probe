@@ -1,9 +1,9 @@
 # cad 页面测试点（控件树 + 截图推导）
 
-- 页面数：23（结构签名 16 种）
-- 标签页 6 / 子面板 15 / 顶栏面板 1
-- 测试点：28（P0 6 / P1 22）
-- 覆盖：标签页 6/6、功能区下拉 12/12、状态栏下拉 3/3、顶栏面板 1/2；点了没反应：`顶栏 / 搜索命令（click_at 定位不到唯一控件 auto= name=搜索命令 class=search-btn: TAP verdict=ERR 定位不到唯一节点 auto= class=search-btn name= type=）`
+- 页面数：24（结构签名 17 种）
+- 标签页 6 / 子面板 15 / 顶栏面板 2
+- 测试点：29（P0 6 / P1 23）
+- 覆盖：标签页 6/6、功能区下拉 12/12、状态栏下拉 3/3、顶栏面板 2/2
 
 ## 页面矩阵
 
@@ -32,6 +32,7 @@
 | 状态栏 / 极轴追踪设置 | `sb-arrow` | 开始 | 166 | `2c3b496dcec9` | ![s02_status2.png](../../draft/integrations/cad/pages/s02_status2.png) |
 | 状态栏 / 对象捕捉设置 | `sb-arrow` | 开始 | 170 | `2bcf14edca2f` | ![s03_status3.png](../../draft/integrations/cad/pages/s03_status3.png) |
 | 应用菜单 | `app-btn` | 开始 | 175 | `00b3580b4cec` | ![08_app-btn.png](../../draft/integrations/cad/pages/08_app-btn.png) |
+| 搜索命令 | `search-btn` | - | 71 | `a9a03d5b0b59` | ![09_search-btn.png](../../draft/integrations/cad/pages/09_search-btn.png) |
 
 ## 测试点
 
@@ -65,10 +66,11 @@
 | P1 | `sub-s02_status2` | 状态栏 / 极轴追踪设置 | 在「根页面」里点开下拉「极轴追踪设置」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `sub-s03_status3` | 状态栏 / 对象捕捉设置 | 在「根页面」里点开下拉「对象捕捉设置」 | 节点数增加（弹层出现）；再点一次回落 | 下拉子面板是网页控件，没有 InvokePattern，必须走坐标点击并核对结构变化 |
 | P1 | `panel-08_app-btn` | 应用菜单 | 点开顶栏 应用菜单 | 节点数变化 >=1，关闭后回落 | 顶栏面板是全局入口，不随标签页变 |
+| P1 | `panel-09_search-btn` | 搜索命令 | 点开顶栏 搜索命令 | 节点数变化 >=1，关闭后回落 | 顶栏面板是全局入口，不随标签页变 |
 
 ## 图标按钮（悬停提示取到的内容）
 
-- 取到提示 97 个、悬停无气泡 5 个。按钮在界面上只有一个图标，这里的内容是鼠标悬停读出来的，不是从图标猜的。
+- 取到提示 100 个、悬停无气泡 2 个。按钮在界面上只有一个图标，这里的内容是鼠标悬停读出来的，不是从图标猜的。
 
 | 页面 | 按钮 | 类名 | 提示文字 | 命令 |
 |---|---|---|---|---|
@@ -97,6 +99,11 @@
 | 01_rbtab-home | 冻结图层 | `rb-sm icon-only` | 冻结图层 命令：LAYFRZ | `LAYFRZ` |
 | 01_rbtab-home | 锁定图层 | `rb-sm icon-only` | 锁定图层 命令：LAYLCK | `LAYLCK` |
 | 01_rbtab-home | 打开全部图层 | `rb-sm icon-only` | 打开全部图层 命令：LAYON | `LAYON` |
+| 01_rbtab-home | 取消隔离 | `rb-sm icon-only` | 取消隔离 命令：LAYUNISO | `LAYUNISO` |
+| 01_rbtab-home | 解冻全部图层 | `rb-sm icon-only` | 解冻全部图层 命令：LAYTHW | `LAYTHW` |
+| 01_rbtab-home | 解锁图层 | `rb-sm icon-only` | 解锁图层 命令：LAYULK | `LAYULK` |
+| 01_rbtab-home | 快速选择 | `rb-sm icon-only` | 快速选择 命令：QSELECT | `QSELECT` |
+| 01_rbtab-home | 全选 | `rb-sm icon-only` | 全选 Ctrl+A 命令：SELECTALL | `SELECTALL` |
 | 01_rbtab-home | 选择相似 | `rb-sm icon-only` | 选择相似 命令：SELECTSIMILAR | `SELECTSIMILAR` |
 | 01_rbtab-home | 剪切 | `rb-sm icon-only` | 剪切 Ctrl+X 命令：CUTCLIP | `CUTCLIP` |
 | 01_rbtab-home | 复制到剪贴板 | `rb-sm icon-only` | 复制到剪贴板 Ctrl+C 命令：COPYCLIP | `COPYCLIP` |
@@ -118,8 +125,6 @@
 | s01_status1 | 剪切 | `rb-sm icon-only` | 剪切 Ctrl+X 命令：CUTCLIP | `CUTCLIP` |
 | s01_status1 | 复制到剪贴板 | `rb-sm icon-only` | 复制到剪贴板 Ctrl+C 命令：COPYCLIP | `COPYCLIP` |
 | s01_status1 | 带基点复制 | `rb-sm icon-only` | 带基点复制 Ctrl+Shift+C 命令：COPYBASE | `COPYBASE` |
-| s02_status2 | 删除 | `rb-sm icon-only` | 删除 命令：ERASE (E) | `ERASE` |
-| s02_status2 | 分解 | `rb-sm icon-only` | 分解 命令：EXPLODE (X) | `EXPLODE` |
 | s02_status2 | 偏移 | `rb-sm icon-only` | 偏移 命令：OFFSET (O) | `OFFSET` |
 | s02_status2 | 关闭图层 | `rb-sm icon-only` | 关闭图层 命令：LAYOFF | `LAYOFF` |
 | s02_status2 | 隔离图层 | `rb-sm icon-only` | 隔离图层 命令：LAYISO | `LAYISO` |
@@ -169,11 +174,8 @@
 | 08_app-btn | 剪切 | `rb-sm icon-only` | 剪切 Ctrl+X 命令：CUTCLIP | `CUTCLIP` |
 | 08_app-btn | 复制到剪贴板 | `rb-sm icon-only` | 复制到剪贴板 Ctrl+C 命令：COPYCLIP | `COPYCLIP` |
 | 08_app-btn | 带基点复制 | `rb-sm icon-only` | 带基点复制 Ctrl+Shift+C 命令：COPYBASE | `COPYBASE` |
-| 01_rbtab-home | 取消隔离 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 01_rbtab-home | 解冻全部图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 01_rbtab-home | 解锁图层 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 01_rbtab-home | 快速选择 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| 01_rbtab-home | 全选 | `rb-sm icon-only` | — 悬停无气泡 | - |
+| s02_status2 | 删除 | `rb-sm icon-only` | — 悬停无气泡 | - |
+| s02_status2 | 分解 | `rb-sm icon-only` | — 悬停无气泡 | - |
 
 ## 覆盖缺口
 

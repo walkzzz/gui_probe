@@ -223,10 +223,11 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "", strict: boo
                 return True
             cur = after
             continue
-        # 下拉/菜单打开一定会"多出节点"（菜单项）。只比签名不够：鼠标悬停会改节点属性
-        # （高亮/hover 类），签名跟着变一瞬又变回来，"点开又立刻关"就被当成打开成功。
-        # 本轮诊断实测：12 个下拉里有 3 个是这么被误判成 opened 的（节点数始终 155）。
-        if after.nodes >= 40 and after.nodes > cur.nodes and signature(after.text) != before_sig:
+        # 判定"打开了"要看节点数**变了**，不是"变多了"：居中的模态对话框会把主树裁掉，
+        # 「搜索命令」实测 155 → 71（只留对话框和命令列表）。要求"增加"会把这种真打开
+        # 判成没打开，然后第二轮拿模态快照去定位那个按钮，报"定位不到唯一控件"。
+        # 而鼠标悬停只改属性、节点数不变，仍然被挡在外面。
+        if after.nodes >= 40 and after.nodes != cur.nodes and signature(after.text) != before_sig:
             return True
         # 菜单渲染有延迟：0.3 秒时还没出现，此刻的签名只是 hover 态。给它 1.2 秒等真变化。
         if after.nodes >= 40:
@@ -234,7 +235,7 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "", strict: boo
             while time.time() < end:
                 time.sleep(0.2)
                 s = p.snap(tag + "_settle")
-                if s.nodes > cur.nodes and signature(s.text) != before_sig:
+                if s.nodes != cur.nodes and signature(s.text) != before_sig:
                     return True
                 after = s
         cur = after
