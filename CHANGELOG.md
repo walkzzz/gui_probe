@@ -9,6 +9,24 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.38] - 2026-12-08
+
+P29：门禁不看的证据，等于没有证据。
+
+上一版收尾时提到"产品层跑不进 CI"，这次顺着往下查，发现的问题比"跑不进 CI"严重：**产品层根本不在发版路径上**。`release-ready.ps1` 十二项里没有一项碰它，所以产品层三天没跑、或者刚跑红，门禁照样 `RELEASE_READY: YES`。
+
+而控制卡里 T2（通过率）、T3（报告新鲜度）、R1（实例残留）都标着 `status=loop`。它们的 `prove` 指向 `test-product.ps1`——那份脚本确实写着 `PRODUCT_FAIL`、也确实会 `exit 1`，只是**发版时永远不会被执行**。三张写着闭环的卡，实际是三张纸条。
+
+问题出在检查器问错了问题：`check-control-card.ps1` 只问"这串字在不在源码里"，不问"这段代码会不会被执行"。**它验证的是卡的自洽，不是系统的自洽。**
+
+- `check-control-card.ps1` 加一道可达性检查：`prove` 指向的脚本必须是 `release-ready.ps1` 里某条 `Invoke-Gate` 的实参。只认实参，不认注释——否则在注释里写个脚本名就能骗过去。反例实测：指向 `test-product.ps1` 的卡报 `CARD_GAP ... 不在 release-ready 的 Invoke-Gate 路径上`。
+- 产品层不进门禁（一轮 15 分钟，还要真实桌面会话）。改为 `test-product.ps1` 落一份 `draft/reports/<target>-product.evidence.json`（`sha`/`ts`/`passed`/`failed`/`points`/`partial`/`leftover`），门禁新增第 5b 项 `evidence` 验它：sha 在不在本仓库、sha 之后产品代码有没有动过、`passed` 是否等于 `points`、`partial` 是否为假、`leftover` 是否为 0。**用时效代替重复执行。**
+- 跑红时 `test-product.ps1` 在 `finally` 里**删掉**证据文件。留一份旧绿灯给这一轮的改动放行，比没有证据更坏。
+- 证据的时间戳允许 5 分钟时钟偏差；写在未来或超过 30 天都判红（`future` / `aged`）——时间戳是唯一"自己声明"的字段，最容易骗人。
+- 新增门禁第 5c 项 `preflight`。可达性检查一上线就抓出 G3：`preflight.ps1` 从来没进过任何门禁，卡上却写着 loop。它 3 秒，能把"PATH 缺 System32 / 没桌面会话 / 8788 被占 / 残留 cad 进程"开跑前就说清楚。CI 用 `-SkipPreflight`（runner 没有交互式桌面）。
+- 控制卡的诚实化：loop 从 12 条降到 **7 条**（T1/T2/T3/R1/R5/G3/G4），dashboard 升到 8 条。降级的 T4/R2/R3/R4/G1 逐条写了 `because`——它们改变的是执行成本、重跑、分诊，不是发布决策。**数字变难看，是因为以前那个数字是假的。**
+- 门禁从十项变十二项（`evidence`、`preflight`），`G4` 的描述同步改成"十二项全绿"。
+
 ## [0.1.37] - 2026-12-08
 
 P28：一个黄灯连挂三轮没人动——问题不在页面，在判定词本身。

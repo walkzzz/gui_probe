@@ -7,6 +7,8 @@
 #   4) md links     (docs links resolve)
 #   4b) bridge      (gp_*/gpw_* only in uia/bridge/replay/wait)
 #   5) tests        (native unit tests, 0 failed)
+#   5b) evidence    (product-layer evidence exists, is fresh, full and self-consistent)
+#   5c) preflight   (environment is actually able to run this: PATH/python/desktop/ports)
 #   6) coverage     (MUST run alone: no other moon command in parallel)
 #   6b) site        (playwright opens the dashboard and diffs it against the snapshot)
 #   6c) replay      (record -> replay -> wire byte-identical; opens notepad once)
@@ -43,6 +45,8 @@ param(
   [switch]$SkipCoverage,
   [switch]$SkipSite,
   [switch]$SkipReplay,
+  [switch]$SkipEvidence,
+  [switch]$SkipPreflight,
   [switch]$NoStore,
   [int]$MinCoverage = 55
 )
@@ -86,6 +90,27 @@ Invoke-Gate "md-links" "scripts/check-md-links.ps1" @()
 Invoke-Gate "control-card" "scripts/check-control-card.ps1" @()
 Invoke-Gate "bridge" "scripts/check-bridge.ps1" @()
 Invoke-Gate "tests" "scripts/check-tests.ps1" @()
+
+# 证据：产品层不在这十项里跑（真机 UI 一轮 15 分钟，CI 也没有桌面会话），
+# 于是"产品层三天没跑 / 跑红了"都能让门禁照样 YES——控制卡 T2/T3/R1 都成了摆设。
+# 这一项不重复执行，只验它留下的证据是否"新、全、自洽"，用时效代替重复执行。
+# CI 上跑不了产品层，用 -SkipEvidence（那里由 site/tests 覆盖静态与契约层）。
+if ($SkipEvidence) {
+  Write-Output ""
+  Write-Output "(evidence skipped by -SkipEvidence：无真机证据的环境，例如 CI)"
+} else {
+  Invoke-Gate "evidence" "scripts/check-evidence.ps1" @("-Target", "cad")
+}
+
+# 环境体检：门禁红的时候，人第一反应是"我改坏了"，实际大半是环境（PATH 缺 System32、
+# 8788 被占、残留 cad 进程、没有交互式桌面）。这一项 3 秒，开口就说清楚，
+# 省掉从日志里猜的那半小时。CI 上没有交互式桌面，用 -SkipPreflight。
+if ($SkipPreflight) {
+  Write-Output ""
+  Write-Output "(preflight skipped by -SkipPreflight：没有交互式桌面的环境，例如 CI)"
+} else {
+  Invoke-Gate "preflight" "scripts/preflight.ps1" @("-Quiet")
+}
 
 if ($SkipCoverage) {
   Write-Output ""

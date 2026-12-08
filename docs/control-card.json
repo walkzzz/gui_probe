@@ -19,23 +19,23 @@
       "layer": "技术闭环",
       "name": "产品层通过率 p",
       "goal": "targets 声明的用例全过，fixture 数 == 采集页数",
-      "sensor": "draft/reports/<target>-product.xml",
-      "threshold": "failed>0 或 passed 数对不上",
-      "action": "exit 1 PRODUCT_FAIL，不发版",
-      "owner": "scripts/test-product.ps1",
-      "prove": "scripts/test-product.ps1@@PRODUCT_FAIL target=$Target pytest",
+      "sensor": "draft/reports/<target>-product.evidence.json（由 test-product 落盘）",
+      "threshold": "state!=pass 或 failed>0 或 passed != points",
+      "action": "EVIDENCE_FAIL reason=failed/coverage → 门禁第 5b 项拦发版",
+      "owner": "scripts/test-product.ps1（产出）→ scripts/check-evidence.ps1（把关）",
+      "prove": "scripts/check-evidence.ps1@@Fail \"failed\"",
       "status": "loop"
     },
     {
       "id": "T3",
       "layer": "技术闭环",
       "name": "报告新鲜度",
-      "goal": "本次 junit 的 mtime 晚于本次开跑时间",
-      "sensor": "junit LastWriteTime vs tRun",
-      "threshold": "报告缺失或比开跑时间旧",
-      "action": "exit 4 HARNESS_FAIL（重试有意义：这是工具问题不是产品问题）",
-      "owner": "scripts/test-product.ps1",
-      "prove": "scripts/test-product.ps1@@HARNESS_FAIL target=$Target reason=stale-report",
+      "goal": "证据记的 sha 之后，产品代码没有变过（用时效代替重复执行）",
+      "sensor": "evidence.sha 与 git diff --name-only sha..HEAD",
+      "threshold": "改动命中 integrations/ tools/ targets/ docs/plans/ 任一",
+      "action": "EVIDENCE_FAIL reason=stale，先重跑产品层再谈发版",
+      "owner": "scripts/check-evidence.ps1",
+      "prove": "scripts/check-evidence.ps1@@Fail \"stale\"",
       "status": "loop"
     },
     {
@@ -48,19 +48,20 @@
       "action": "输出 PLAN/PLAN_EST，-Run 时按段执行",
       "owner": "scripts/test-affected.ps1",
       "prove": "scripts/test-affected.ps1@@AFFECTED_PASS",
-      "status": "loop",
-      "weak": "触发靠人记得跑；没有 pre-commit / CI 强制"
+      "status": "dashboard",
+      "weak": "触发靠人记得跑；没有 pre-commit / CI 强制",
+      "because": "它决定这次跑哪几层，改变的是执行成本，不是发布决策；且 test-affected.ps1 不在门禁路径上"
     },
     {
       "id": "R1",
       "layer": "可靠性闭环",
       "name": "实例残留 leftover",
       "goal": "本轮开的进程收尾后为 0（含 WebView2 子进程）",
-      "sensor": "Get-Process 差集 + Win32_Process 命令行过滤",
-      "threshold": ">0",
-      "action": "exit 1 PRODUCT_FAIL leftover，且下一轮基线被污染前就红",
-      "owner": "scripts/test-product.ps1",
-      "prove": "scripts/test-product.ps1@@PRODUCT_FAIL target=$Target leftover",
+      "sensor": "evidence.leftover（test-product 收尾后实测）",
+      "threshold": "leftover > 0",
+      "action": "EVIDENCE_FAIL reason=leftover → 门禁红",
+      "owner": "scripts/test-product.ps1（产出）→ scripts/check-evidence.ps1（把关）",
+      "prove": "scripts/check-evidence.ps1@@Fail \"leftover\"",
       "status": "loop"
     },
     {
@@ -73,7 +74,8 @@
       "action": "exit 2 PRODUCT_REFUSED runner-busy；stale 锁自动接管",
       "owner": "scripts/test-product.ps1",
       "prove": "scripts/test-product.ps1@@runner-busy",
-      "status": "loop"
+      "status": "dashboard",
+      "because": "并发互斥影响的是「这次结果能不能用」，触发的是重跑，不是否决发版；它在 test-product 里，而 test-product 不在门禁上"
     },
     {
       "id": "R3",
@@ -85,7 +87,8 @@
       "action": "旧资产保留 + 打印恢复命令；只有采集全成功才删 .bak",
       "owner": "scripts/test-product.ps1",
       "prove": "scripts/test-product.ps1@@旧资产已移到",
-      "status": "loop"
+      "status": "dashboard",
+      "because": "资产护栏保护的是采集结果，效果已经由 R5 + evidence.partial 在闸门里体现；护栏本身是执行动作，不是发版判据"
     },
     {
       "id": "R4",
@@ -97,18 +100,19 @@
       "action": "SENSOR trust=false：本轮 p 不作趋势基点、不能用来证明改进",
       "owner": "tools/quality.py",
       "prove": "tools/quality.py@@SENSOR trust=false",
-      "status": "loop"
+      "status": "dashboard",
+      "because": "f 是滞后指标（近 5 轮既有过也有挂），p=100% 时仍可能 ≥10%；拿它否决发版会让刚修好的一轮也发不出去"
     },
     {
       "id": "R5",
       "layer": "可靠性闭环",
       "name": "覆盖边界 partial/unopened/not_closed/home_lost/wrong_ctx",
       "goal": "采集到的导航分支 == 实际存在的导航分支；全局页（状态栏/顶栏）必须在首页上下文里采；每采完一个都回到干净父页",
-      "sensor": "draft/integrations/<target>/pages/index.json 的 partial / unopened / not_closed / home_lost / wrong_ctx",
-      "threshold": "partial=true 或 unopened/not_closed/home_lost/wrong_ctx 任一非空",
-      "action": "SENSOR trust=false，测试点文档标注边界",
-      "owner": "tools/quality.py",
-      "prove": "tools/pages.py@@home_lost.append",
+      "sensor": "index.json 的 partial/unopened/not_closed/home_lost/wrong_ctx；聚合进 evidence.partial",
+      "threshold": "任一非空",
+      "action": "pages.py 记 partial；evidence.partial → check-evidence 拦发版",
+      "owner": "tools/pages.py（记录）→ scripts/check-evidence.ps1（把关）",
+      "prove": "scripts/check-evidence.ps1@@Fail \"partial\"",
       "status": "loop"
     },
     {
@@ -133,7 +137,8 @@
       "action": "QUALITY_NOTE 提示；QUALITY_TOP 只排产品侧，infra 不进修复清单",
       "owner": "tools/quality.py",
       "prove": "tools/quality.py@@KIND_INFRA, \"flaky",
-      "status": "loop"
+      "status": "dashboard",
+      "because": "缺陷归因用于分诊（谁来修），不用于决定发不发布"
     },
     {
       "id": "G2",

@@ -5,7 +5,8 @@ name: ci
 # 不跑的三件事，以及为什么：
 #   p0-accept / compare-models / replay —— 都要真开记事本，GitHub 托管的 runner
 #   没有交互式桌面（session 0），窗口起不来；这三项是"真机验收"，留在本机。
-#   所以 CI 用 release-ready -SkipReplay -SkipSite -NoStore：跳过桌面项、页面测试与入库，
+#   所以 CI 用 release-ready -SkipReplay -SkipSite -SkipEvidence -SkipPreflight -NoStore：跳过桌面项、
+#   页面测试、产品层证据与桌面体检（CI 没有真机桌面会话，那两份证据只能由本地产出）与入库，
 #   其余一模一样。页面测试由 site.yml 单独跑（同一套用例，不重复下载 chromium）。
 
 on:
@@ -53,7 +54,7 @@ jobs:
         run: pwsh -NoProfile -File scripts/moon-build.ps1
 
       - name: gates (static + unit + coverage)
-        run: pwsh -NoProfile -File scripts/release-ready.ps1 -SkipReplay -SkipSite -NoStore
+        run: pwsh -NoProfile -File scripts/release-ready.ps1 -SkipReplay -SkipSite -SkipEvidence -SkipPreflight -NoStore
 
       - name: upload coverage summary
         if: always()

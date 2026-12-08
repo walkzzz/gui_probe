@@ -54,6 +54,21 @@ $loop = 0
 $dash = 0
 $gap = 0
 
+# 闸门可达集合：release-ready.ps1 里真正被 Invoke-Gate 点到的脚本。
+# 控制卡最坏的一种退化不是"prove 查不到"，而是"prove 查得到、可那个脚本从来没人跑"：
+# 0.1.37 之前 T2/T3/R1 的 prove 都指向 test-product.ps1，而 test-product 不在十项门禁的
+# 任何一条路径上——于是"产品层三天没跑、或者跑红了"照样能 RELEASE_READY: YES。
+# 字面匹配查不出这种假绿，所以这里要额外问一句：这张卡的动作，发版时到底会不会被执行。
+$gateScripts = @{ "release-ready.ps1" = $true }
+$gatePath = Join-Path $root "scripts\release-ready.ps1"
+if (Test-Path -LiteralPath $gatePath) {
+  $gateText = Get-Content -LiteralPath $gatePath -Raw -Encoding UTF8
+  # 只认 Invoke-Gate 的实参，不认注释和提示文字——否则在注释里写一句脚本名就能骗过这一关。
+  foreach ($m in [regex]::Matches($gateText, '(?m)^\s*Invoke-Gate\s+"[^"]+"\s+"([^"]+)"')) {
+    $gateScripts[([IO.Path]::GetFileName($m.Groups[1].Value)).ToLower()] = $true
+  }
+}
+
 foreach ($it in $items) {
   $id = "$($it.id)"
   # 卡的骨架字段缺一个，这一行就没法被人执行
@@ -92,6 +107,11 @@ foreach ($it in $items) {
       $hit = Select-String -LiteralPath $abs -Pattern $needle -SimpleMatch -Quiet
       if (-not $hit) {
         Write-Output ("CARD_GAP id={0} why=源码里找不到「{1}」（{2}）" -f $id, $needle, $rel)
+        $gap++
+      } elseif (-not $gateScripts.ContainsKey(([IO.Path]::GetFileName($rel)).ToLower())) {
+        # 动作在源码里存在，但发版时没有任何一条门禁会执行它。
+        # 这不是"证明了动作存在"，这是"证明了这个动作只会在某天手动想起来时存在"。
+        Write-Output ("CARD_GAP id={0} why={1} 不在 release-ready 的 Invoke-Gate 路径上——发版时这张卡的动作不会执行" -f $id, $rel)
         $gap++
       } else {
         Say ("  CARD_ITEM {0} loop {1} → {2}" -f $id, $it.name, $rel)

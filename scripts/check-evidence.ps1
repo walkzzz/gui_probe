@@ -1,0 +1,69 @@
+# 发版门禁第 11 项：产品层的绿灯必须"新、全、自洽"。
+#
+# 为什么需要这一项：release-ready 的十项里没有一项跑产品层（真机 UI 一轮 15 分钟，
+# 还需要真实桌面会话，CI 上跑不了）。于是出现一个很坏的组合：
+#   - 控制卡把 T2（通过率）、T3（报告新鲜度）、R1（实例残留）都标成 status=loop；
+#   - 这三条的执行者 `test-product.ps1` 却不在门禁的任何一条路径上；
+#   - check-control-card 只验证"源码里有这串字"，验证不了"这串字会被执行"。
+# 结果就是：产品层三天没跑、或者跑红了，门禁照样 RELEASE_READY: YES。
+# "门禁不看的证据，等于没有证据。"
+#
+# 这一项不跑产品层，只验它留下的证据 —— 用时效代替重复执行。
+#   missing  : 没有证据文件（先跑 test-product）
+#   red      : 最近一次产品层不是绿的
+#   orphan   : 证据里的 sha 在本仓库不存在（换了克隆、或证据是手写的）
+#   stale    : 证据之后又改过产品代码（那这份绿灯验的不是这一版）
+#   coverage : passed != points（不是全量，比如用 -MaxSub 2 跑出来的）
+#   partial  : 页面没采全，绿灯只覆盖了一部分页面
+#
+# 用法：scripts/check-evidence.ps1 [-Target cad]
+param(
+  [string]$Target = "cad"
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+function Fail([string]$reason, [string]$detail) {
+  Write-Output ("EVIDENCE_FAIL target={0} reason={1} {2}" -f $Target, $reason, $detail)
+  exit 1
+}
+
+$path = "$root\draft\reports\$Target-product.evidence.json"
+if (-not (Test-Path -LiteralPath $path)) {
+  Fail "missing" ("没有产品层证据。先跑：pwsh -NoProfile -File scripts\test-product.ps1 -Target {0} -MaxSub 0" -f $Target)
+}
+try { $ev = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json } catch { Fail "unreadable" $path }
+
+if ($ev.state -ne "pass") { Fail "red" ("最近一次产品层不是绿的（state={0}）——先把它修绿，再谈发版" -f $ev.state) }
+if ([int]$ev.failed -ne 0) { Fail "failed" ("failed={0}" -f $ev.failed) }
+if ([int]$ev.passed -ne [int]$ev.points) { Fail "coverage" ("passed={0} points={1}：这不是全量跑（-MaxSub 0 才会覆盖全部页面）" -f $ev.passed, $ev.points) }
+if ($ev.partial) { Fail "partial" "页面未采全，产品层的绿灯只覆盖了一部分页面" }
+if ([int]$ev.leftover -ne 0) { Fail "leftover" ("收尾残留 {0} 个实例：这一轮的基线已经被污染，下一轮的数字不可比" -f $ev.leftover) }
+
+$sha = "$($ev.sha)".Trim()
+if (-not $sha) { Fail "orphan" "证据里没有 sha，无法判断它验的是哪一版代码" }
+& git -C $root cat-file -e "$sha^{commit}" 2>$null
+if ($LASTEXITCODE -ne 0) { Fail "orphan" ("证据里的 {0} 在本仓库里不存在（换过克隆？证据是手写的？）" -f $sha) }
+
+# 只认"会改变产品层结论"的路径。改 CHANGELOG、改文档、改看板都不该逼人重跑 15 分钟，
+# 否则这条门禁会因为太贵而被 -SkipEvidence 绕过去——那才是真正的失败模式。
+$watch = @("integrations/", "tools/", "targets/", "docs/plans/")
+$changed = @(& git -C $root diff --name-only "$sha..HEAD" 2>$null | Where-Object { $_ })
+$hit = @($changed | Where-Object { $f = $_; @($watch | Where-Object { $f.StartsWith($_) }).Count -gt 0 })
+if ($hit.Count -gt 0) {
+  $shown = ($hit | Select-Object -First 5) -join ", "
+  $more = if ($hit.Count -gt 5) { " 等 $($hit.Count) 个文件" } else { "" }
+  Fail "stale" ("证据（{0}）之后又改过产品代码：{1}{2}。重跑：pwsh -NoProfile -File scripts\test-product.ps1 -Target {3} -MaxSub 0" -f $sha.Substring(0,7), $shown, $more, $Target)
+}
+
+$ageMin = [int]((Get-Date) - [datetime]$ev.ts).TotalMinutes
+# 时间戳是唯一的"自己声明"字段，最容易骗人：写成未来，这份证据就永远新鲜。
+# 允许 5 分钟时钟偏差，超出就当作不可信；超过 30 天也认（代码没变但环境可能变了，
+# 比如被测程序升了版本——那是 diff 看不见的变化）。
+if ($ageMin -lt -5) { Fail "future" ("证据时间戳在未来（{0} 分钟后），时钟不对或证据是编的" -f (-$ageMin)) }
+if ($ageMin -gt 43200) { Fail "aged" ("证据已有 {0} 天，代码虽未变，被测环境可能已经变了" -f [int]($ageMin / 1440)) }
+
+Write-Output ("EVIDENCE_OK target={0} sha={1} passed={2}/{3} age={4}m partial=false" -f $Target, $sha.Substring(0,7), $ev.passed, $ev.points, $ageMin)
+exit 0

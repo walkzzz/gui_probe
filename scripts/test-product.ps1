@@ -248,10 +248,43 @@ try {
     exit 1
   }
 
+  # 证据落盘。门禁里不跑产品层（一轮 15 分钟，真机还要桌面会话），但必须能回答
+  # "这份绿灯验的是哪一版代码、是不是全量"。这三个问题分别由 sha / points / partial 回答。
+  # 没有这份文件，产品层就只是打印在终端里的字——发版闸门一个字都看不到它。
+  $sha = "$(& git -C $root rev-parse HEAD 2>$null)".Trim()
+  $partial = $false
+  $idxPath = "$pagesDir\index.json"
+  if (Test-Path -LiteralPath $idxPath) {
+    try { $partial = [bool]((Get-Content -LiteralPath $idxPath -Raw | ConvertFrom-Json).partial) } catch { }
+  }
+  $evidence = [ordered]@{
+    schema       = 1
+    target       = $Target
+    state        = "pass"
+    sha          = $sha
+    ts           = (Get-Date).ToString("o")
+    passed       = $passed
+    failed       = 0
+    points       = $points
+    pages        = $pages
+    partial      = $partial
+    leftover     = 0
+    skip_capture = [bool]$SkipCapture
+  }
+  (($evidence | ConvertTo-Json) + "`n") | Set-Content -LiteralPath "$reportDir\$Target-product.evidence.json" -Encoding utf8
+  $script:evidenceWritten = $true
+  $shortSha = if ($sha.Length -ge 7) { $sha.Substring(0, 7) } else { $sha }
+  Write-Output ("  EVIDENCE target={0} sha={1} passed={2}/{3} partial={4}" -f $Target, $shortSha, $passed, $points, $partial.ToString().ToLower())
+
   Write-Output ("PRODUCT_PASS target={0} passed={1} pages={2} points={3} leftover=0" -f $Target, $passed, $pages, $points)
   exit 0
 }
 finally {
+  # 这一轮没走到 PASS：必须让上一轮的绿证据失效。
+  # 否则"跑红了 → 门禁照样看到一份旧的 pass 文件 → 放行"，比没有证据更坏。
+  if (-not $script:evidenceWritten) {
+    Remove-Item -LiteralPath "$reportDir\$Target-product.evidence.json" -Force -ErrorAction SilentlyContinue
+  }
   Clear-Ours | Out-Null
   Release-RunLock
   Report-Quality
