@@ -146,7 +146,9 @@ def coverage_line(index: dict) -> str:
 def render_md(app: str, pages: list[dict], points: list[dict], plan_path: Path | None = None,
               index: dict | None = None) -> str:
     groups = classify(pages)
-    sig = len({p["signature"] for p in pages})
+    # 认页口径与采集端一致：有菜单增量就按增量算，没有才退回整树签名。
+    # 否则 5 个结构相同的下拉会被算成 1 种结构，"页数看着够"是假的够。
+    sig = len({(p.get("delta_signature") or p["signature"]) for p in pages})
     lines = [f"# {app} 页面测试点（控件树 + 截图推导）", "",
              f"- 页面数：{len(pages)}（结构签名 {sig} 种）",
              f"- 标签页 {len(groups['tabs'])} / 子面板 {len(groups['subs'])} / 顶栏面板 {len(groups['panels'])}",
@@ -165,7 +167,8 @@ def render_md(app: str, pages: list[dict], points: list[dict], plan_path: Path |
         # 文档在 docs/plans/，截图在 draft/integrations/<t>/pages/：链接必须是能点开的相对路径
         link = os.path.relpath(png, (plan_path.parent if plan_path else Path.cwd())).replace(os.sep, "/")
         lines.append(f"| {p['name']} | `{p['nav_auto'] or '-'}` | {p['body'] or '-'} | {p['nodes']} | "
-                     f"`{p['signature']}` | ![{png.name}]({link}) |")
+                     f"`{'Δ' + p['delta_signature'] if p.get('delta_signature') else p['signature']}` | "
+                     f"![{png.name}]({link}) |")
     lines += ["", "## 测试点", "", "| 优先级 | 测试点 | 页面 | 动作 | 断言 | 依据 |", "|---|---|---|---|---|---|"]
     for p in points:
         lines.append(f"| {p['priority']} | `{p['id']}` | {p['page']} | {p['action']} | {p['expect']} | {p['why']} |")
@@ -408,9 +411,18 @@ def main() -> int:
     # 报成 partial=false，下游读一行日志就以为采全了（本工具自己踩过这个坑）。
     skipped = index.get("skipped") or {}
     partial = bool(index.get("partial")) or bool(skipped)
+    # 采集端新增的两类"看着齐、其实不可信"：没回到首页（那几页没采）和上下文不对
+    # （采到了但功能区身份不是首页）。旧资产没有这两个字段，读出来是空列表。
+    home_lost = index.get("home_lost") or []
+    wrong_ctx = index.get("wrong_ctx") or []
+    partial = partial or bool(home_lost) or bool(wrong_ctx)
     print(f"POINTS app={a.app} pages={len(pages)} points={len(points)} "
           f"p0={sum(1 for p in points if p['priority'] == 'P0')} "
           f"partial={str(partial).lower()}")
+    if home_lost:
+        print(f"POINTS_HOME_LOST {len(home_lost)}（状态栏/顶栏那几页没采）")
+    if wrong_ctx:
+        print(f"POINTS_WRONG_CTX {len(wrong_ctx)}（采到了但上下文不对，别当证据）")
     return 0
 
 

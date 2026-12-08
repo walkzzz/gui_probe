@@ -102,13 +102,13 @@
     {
       "id": "R5",
       "layer": "可靠性闭环",
-      "name": "覆盖边界 partial/unopened/not_closed",
-      "goal": "采集到的导航分支 == 实际存在的导航分支，且每采完一个都回到干净父页",
-      "sensor": "draft/integrations/<target>/pages/index.json 的 partial / unopened / not_closed",
-      "threshold": "partial=true 或 unopened>0 或 not_closed>0",
+      "name": "覆盖边界 partial/unopened/not_closed/home_lost/wrong_ctx",
+      "goal": "采集到的导航分支 == 实际存在的导航分支；全局页（状态栏/顶栏）必须在首页上下文里采；每采完一个都回到干净父页",
+      "sensor": "draft/integrations/<target>/pages/index.json 的 partial / unopened / not_closed / home_lost / wrong_ctx",
+      "threshold": "partial=true 或 unopened/not_closed/home_lost/wrong_ctx 任一非空",
       "action": "SENSOR trust=false，测试点文档标注边界",
       "owner": "tools/quality.py",
-      "prove": "tools/quality.py@@partial=页面未采全",
+      "prove": "tools/pages.py@@home_lost.append",
       "status": "loop"
     },
     {

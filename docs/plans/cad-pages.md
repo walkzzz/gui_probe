@@ -1,6 +1,6 @@
 # cad 页面测试点（控件树 + 截图推导）
 
-- 页面数：24（结构签名 17 种）
+- 页面数：24（结构签名 23 种）
 - 标签页 6 / 子面板 15 / 顶栏面板 2
 - 测试点：29（P0 6 / P1 23）
 - 覆盖：标签页 6/6、功能区下拉 12/12、状态栏下拉 3/3、顶栏面板 2/2
@@ -11,28 +11,28 @@
 |---|---|---|---|---|---|
 | 根页面 | `-` | 开始 | 155 | `c51e0b235145` | ![00_root.png](../../draft/integrations/cad/pages/00_root.png) |
 | 开始 | `rbtab-home` | 开始 | 155 | `c51e0b235145` | ![01_rbtab-home.png](../../draft/integrations/cad/pages/01_rbtab-home.png) |
-| 开始 / 矩形 options | `rb-sm-arrow` | 开始 | 158 | `e1d707788837` | ![01_rbtab-home_s1.png](../../draft/integrations/cad/pages/01_rbtab-home_s1.png) |
-| 开始 / 修剪 options | `rb-sm-arrow` | 开始 | 158 | `e1d707788837` | ![01_rbtab-home_s2.png](../../draft/integrations/cad/pages/01_rbtab-home_s2.png) |
-| 开始 / 椭圆 options | `rb-sm-arrow` | 开始 | 159 | `69965f51d3f2` | ![01_rbtab-home_s3.png](../../draft/integrations/cad/pages/01_rbtab-home_s3.png) |
-| 开始 / 圆角 options | `rb-sm-arrow` | 开始 | 158 | `e1d707788837` | ![01_rbtab-home_s4.png](../../draft/integrations/cad/pages/01_rbtab-home_s4.png) |
-| 开始 / 阵列 options | `rb-sm-arrow` | 开始 | 158 | `e1d707788837` | ![01_rbtab-home_s5.png](../../draft/integrations/cad/pages/01_rbtab-home_s5.png) |
-| 开始 / 圆 options | `rb-lg-arrow` | 开始 | 161 | `aac06a7cddcc` | ![01_rbtab-home_s6.png](../../draft/integrations/cad/pages/01_rbtab-home_s6.png) |
-| 开始 / 圆弧 options | `rb-lg-arrow` | 开始 | 160 | `e671a4401607` | ![01_rbtab-home_s7.png](../../draft/integrations/cad/pages/01_rbtab-home_s7.png) |
-| 开始 / 文字 options | `rb-lg-arrow` | 开始 | 158 | `e1d707788837` | ![01_rbtab-home_s8.png](../../draft/integrations/cad/pages/01_rbtab-home_s8.png) |
-| 开始 / 标注 options | `rb-lg-arrow` | 开始 | 162 | `fb53cf255255` | ![01_rbtab-home_s9.png](../../draft/integrations/cad/pages/01_rbtab-home_s9.png) |
-| 开始 / 测量 options | `rb-lg-arrow` | 开始 | 160 | `e671a4401607` | ![01_rbtab-home_s10.png](../../draft/integrations/cad/pages/01_rbtab-home_s10.png) |
-| 开始 / 绘制 | `rb-panel-title has-more` | 开始 | 160 | `e671a4401607` | ![01_rbtab-home_s11.png](../../draft/integrations/cad/pages/01_rbtab-home_s11.png) |
-| 开始 / 修改 | `rb-panel-title has-more` | 开始 | 163 | `cea36097b440` | ![01_rbtab-home_s12.png](../../draft/integrations/cad/pages/01_rbtab-home_s12.png) |
-| 插入 | `rbtab-insert` | 插入 | 85 | `91701663a525` | ![02_rbtab-insert.png](../../draft/integrations/cad/pages/02_rbtab-insert.png) |
-| 注释 | `rbtab-annotate` | 注释 | 100 | `df6d7b232443` | ![03_rbtab-annotate.png](../../draft/integrations/cad/pages/03_rbtab-annotate.png) |
-| 视图 | `rbtab-view` | 视图 | 102 | `445a3b50c8e6` | ![04_rbtab-view.png](../../draft/integrations/cad/pages/04_rbtab-view.png) |
-| 管理 | `rbtab-manage` | 管理 | 89 | `557bef183982` | ![05_rbtab-manage.png](../../draft/integrations/cad/pages/05_rbtab-manage.png) |
-| 输出 | `rbtab-output` | 输出 | 83 | `cd272f5bb07b` | ![06_rbtab-output.png](../../draft/integrations/cad/pages/06_rbtab-output.png) |
-| 状态栏 / 捕捉栅格设置 | `sb-arrow` | 开始 | 165 | `08f4e6fa4ff0` | ![s01_status1.png](../../draft/integrations/cad/pages/s01_status1.png) |
-| 状态栏 / 极轴追踪设置 | `sb-arrow` | 开始 | 166 | `2c3b496dcec9` | ![s02_status2.png](../../draft/integrations/cad/pages/s02_status2.png) |
-| 状态栏 / 对象捕捉设置 | `sb-arrow` | 开始 | 170 | `2bcf14edca2f` | ![s03_status3.png](../../draft/integrations/cad/pages/s03_status3.png) |
-| 应用菜单 | `app-btn` | 开始 | 175 | `00b3580b4cec` | ![08_app-btn.png](../../draft/integrations/cad/pages/08_app-btn.png) |
-| 搜索命令 | `search-btn` | - | 71 | `a9a03d5b0b59` | ![09_search-btn.png](../../draft/integrations/cad/pages/09_search-btn.png) |
+| 开始 / 矩形 options | `rb-sm-arrow` | 开始 | 158 | `Δ0b11dcb97f67` | ![01_rbtab-home_s1.png](../../draft/integrations/cad/pages/01_rbtab-home_s1.png) |
+| 开始 / 修剪 options | `rb-sm-arrow` | 开始 | 158 | `Δ9048dfb9164c` | ![01_rbtab-home_s2.png](../../draft/integrations/cad/pages/01_rbtab-home_s2.png) |
+| 开始 / 椭圆 options | `rb-sm-arrow` | 开始 | 159 | `Δ1fa4019199d9` | ![01_rbtab-home_s3.png](../../draft/integrations/cad/pages/01_rbtab-home_s3.png) |
+| 开始 / 圆角 options | `rb-sm-arrow` | 开始 | 158 | `Δcee56e04bb4a` | ![01_rbtab-home_s4.png](../../draft/integrations/cad/pages/01_rbtab-home_s4.png) |
+| 开始 / 阵列 options | `rb-sm-arrow` | 开始 | 158 | `Δd6d552568e55` | ![01_rbtab-home_s5.png](../../draft/integrations/cad/pages/01_rbtab-home_s5.png) |
+| 开始 / 圆 options | `rb-lg-arrow` | 开始 | 161 | `Δ4697d09a4575` | ![01_rbtab-home_s6.png](../../draft/integrations/cad/pages/01_rbtab-home_s6.png) |
+| 开始 / 圆弧 options | `rb-lg-arrow` | 开始 | 160 | `Δ630f97a8096e` | ![01_rbtab-home_s7.png](../../draft/integrations/cad/pages/01_rbtab-home_s7.png) |
+| 开始 / 文字 options | `rb-lg-arrow` | 开始 | 158 | `Δc268aedcad37` | ![01_rbtab-home_s8.png](../../draft/integrations/cad/pages/01_rbtab-home_s8.png) |
+| 开始 / 标注 options | `rb-lg-arrow` | 开始 | 162 | `Δa154532f5758` | ![01_rbtab-home_s9.png](../../draft/integrations/cad/pages/01_rbtab-home_s9.png) |
+| 开始 / 测量 options | `rb-lg-arrow` | 开始 | 160 | `Δ5b40ac2478b6` | ![01_rbtab-home_s10.png](../../draft/integrations/cad/pages/01_rbtab-home_s10.png) |
+| 开始 / 绘制 | `rb-panel-title has-more` | 开始 | 160 | `Δ7797f13cf1a0` | ![01_rbtab-home_s11.png](../../draft/integrations/cad/pages/01_rbtab-home_s11.png) |
+| 开始 / 修改 | `rb-panel-title has-more` | 开始 | 163 | `Δfb9835607603` | ![01_rbtab-home_s12.png](../../draft/integrations/cad/pages/01_rbtab-home_s12.png) |
+| 插入 | `rbtab-insert` | 插入 | 85 | `Δ9e06e17da164` | ![02_rbtab-insert.png](../../draft/integrations/cad/pages/02_rbtab-insert.png) |
+| 注释 | `rbtab-annotate` | 注释 | 100 | `Δ17fecac81bcd` | ![03_rbtab-annotate.png](../../draft/integrations/cad/pages/03_rbtab-annotate.png) |
+| 视图 | `rbtab-view` | 视图 | 102 | `Δ2d9c7f163532` | ![04_rbtab-view.png](../../draft/integrations/cad/pages/04_rbtab-view.png) |
+| 管理 | `rbtab-manage` | 管理 | 89 | `Δ9237f1ed8bc1` | ![05_rbtab-manage.png](../../draft/integrations/cad/pages/05_rbtab-manage.png) |
+| 输出 | `rbtab-output` | 输出 | 83 | `Δab9563213c00` | ![06_rbtab-output.png](../../draft/integrations/cad/pages/06_rbtab-output.png) |
+| 状态栏 / 捕捉栅格设置 | `sb-arrow` | 开始 | 165 | `Δ4752359ffea4` | ![s01_status1.png](../../draft/integrations/cad/pages/s01_status1.png) |
+| 状态栏 / 极轴追踪设置 | `sb-arrow` | 开始 | 166 | `Δaf09390e0d13` | ![s02_status2.png](../../draft/integrations/cad/pages/s02_status2.png) |
+| 状态栏 / 对象捕捉设置 | `sb-arrow` | 开始 | 170 | `Δ623a9e725354` | ![s03_status3.png](../../draft/integrations/cad/pages/s03_status3.png) |
+| 应用菜单 | `app-btn` | 开始 | 175 | `Δ2e47d7504e4a` | ![08_app-btn.png](../../draft/integrations/cad/pages/08_app-btn.png) |
+| 搜索命令 | `search-btn` | - | 71 | `Δ18d21eaa0c11` | ![09_search-btn.png](../../draft/integrations/cad/pages/09_search-btn.png) |
 
 ## 测试点
 
@@ -70,7 +70,7 @@
 
 ## 图标按钮（悬停提示取到的内容）
 
-- 取到提示 100 个、悬停无气泡 2 个。按钮在界面上只有一个图标，这里的内容是鼠标悬停读出来的，不是从图标猜的。
+- 取到提示 102 个、悬停无气泡 0 个。按钮在界面上只有一个图标，这里的内容是鼠标悬停读出来的，不是从图标猜的。
 
 | 页面 | 按钮 | 类名 | 提示文字 | 命令 |
 |---|---|---|---|---|
@@ -125,6 +125,8 @@
 | s01_status1 | 剪切 | `rb-sm icon-only` | 剪切 Ctrl+X 命令：CUTCLIP | `CUTCLIP` |
 | s01_status1 | 复制到剪贴板 | `rb-sm icon-only` | 复制到剪贴板 Ctrl+C 命令：COPYCLIP | `COPYCLIP` |
 | s01_status1 | 带基点复制 | `rb-sm icon-only` | 带基点复制 Ctrl+Shift+C 命令：COPYBASE | `COPYBASE` |
+| s02_status2 | 删除 | `rb-sm icon-only` | 删除 命令：ERASE (E) | `ERASE` |
+| s02_status2 | 分解 | `rb-sm icon-only` | 分解 命令：EXPLODE (X) | `EXPLODE` |
 | s02_status2 | 偏移 | `rb-sm icon-only` | 偏移 命令：OFFSET (O) | `OFFSET` |
 | s02_status2 | 关闭图层 | `rb-sm icon-only` | 关闭图层 命令：LAYOFF | `LAYOFF` |
 | s02_status2 | 隔离图层 | `rb-sm icon-only` | 隔离图层 命令：LAYISO | `LAYISO` |
@@ -174,12 +176,10 @@
 | 08_app-btn | 剪切 | `rb-sm icon-only` | 剪切 Ctrl+X 命令：CUTCLIP | `CUTCLIP` |
 | 08_app-btn | 复制到剪贴板 | `rb-sm icon-only` | 复制到剪贴板 Ctrl+C 命令：COPYCLIP | `COPYCLIP` |
 | 08_app-btn | 带基点复制 | `rb-sm icon-only` | 带基点复制 Ctrl+Shift+C 命令：COPYBASE | `COPYBASE` |
-| s02_status2 | 删除 | `rb-sm icon-only` | — 悬停无气泡 | - |
-| s02_status2 | 分解 | `rb-sm icon-only` | — 悬停无气泡 | - |
 
 ## 覆盖缺口
 
-- 7 页与其它页结构签名重复，需要人工确认是否真的同一页
+- 1 页与其它页结构签名重复，需要人工确认是否真的同一页
 - 对话框（新建图形/打开/保存）不在自动用例里：会弹系统窗口，挡住后续用例的窗口绑定
 - 画布（Document）只有坐标没有语义，几何正确性要靠 tools/draw.py 的像素 diff 单独验
 

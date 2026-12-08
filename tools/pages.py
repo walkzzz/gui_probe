@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "integrations"))
 
 from gpkit.gp import Probe, ProbeError, model_nodes  # noqa: E402
-from gpkit.page import body_of, signature, slugify, tip_candidates  # noqa: E402
+from gpkit.page import body_of, delta_signature, signature, slugify, tip_candidates  # noqa: E402
 from gpkit.target import load_target  # noqa: E402
 
 
@@ -93,7 +93,8 @@ def wait_until(p: Probe, tag: str, pred, timeout: float = 3.0, interval: float =
 
 
 def record(p: Probe, t, tag: str, idx: int, name: str, nav: str, parent: str,
-           sigs: dict, rows: list, snap=None, min_nodes: int = 0, entry_cls: str = "") -> dict:
+           sigs: dict, rows: list, snap=None, min_nodes: int = 0, entry_cls: str = "",
+           parent_text: str = "") -> dict:
     # WebView2 的无障碍树是"按需建立、断连即收"的：只拿到窗口框架时再等一会儿，
     # 别把 14 个壳节点当成一个页面存下来。
     snap = snap or p.snap(tag)
@@ -105,18 +106,23 @@ def record(p: Probe, t, tag: str, idx: int, name: str, nav: str, parent: str,
     nodes = model_nodes(snap.text)
     body = identity_of(nodes, t)
     sig = signature(snap.text)
+    # 增量签名：只算"相对父页新增了什么"。有增量就按增量认页——结构相同的 5 个下拉
+    # 才能分开，而且窗口变形时父页怎么重排都不影响它。
+    delta = delta_signature(parent_text, snap.text) if parent_text else ""
+    dedup_key = delta or sig
     shot = p.shot(snap, tag)
     row = {
         "idx": idx, "slug": tag, "name": name, "nav_auto": nav, "parent": parent,
         # 入口控件的类名单独记：面板标题这类控件的 class 是共用样式类、名字又和容器重名，
         # 套件里只按名字点会"定位不到唯一控件"。类名留在资产里，生成器才能原样带上。
         "entry_cls": entry_cls,
-        "nodes": snap.nodes, "body": body, "signature": sig, "dedup": sigs.get(sig),
+        "nodes": snap.nodes, "body": body, "signature": sig, "delta_signature": delta,
+        "dedup": sigs.get(dedup_key),
         "raw": str(snap.raw), "model": str(snap.model),
         "png": shot["png"], "overlay": shot["overlay"], "_snap": snap,
         "verdict": shot["verdict"], "in_window": shot["in_window"],
     }
-    sigs.setdefault(sig, tag)
+    sigs.setdefault(dedup_key, tag)
     rows.append(row)
     print(f"  page {tag} nodes={snap.nodes} body={body or '-'} "
           f"verdict={shot['verdict']} dup_of={row['dedup'] or '-'}")
@@ -135,11 +141,23 @@ def collect_tips(p: Probe, t, snap, nodes: list[dict], budget: int) -> dict:
     """
     cands = tip_candidates(nodes, t.nav.icon_only, t.nav.deny)
     limit = 0 if budget < 0 else (len(cands) if budget == 0 else min(budget, len(cands)))
-    got, none = [], []
+    got, none, retried = [], [], []
     for n in cands[:limit]:
         r = p.hover_tip(snap, auto=n["auto"], name=n["name"], cls=n["class"])
+        # 取不到提示有两种原因：控件真的不弹气泡，和这一次悬停没赶上。
+        # 实测同一页连跑三轮 17/17 全取到，而全量那一轮是 8/9——不重试就会把
+        # 抖动写进资产，下一版再读就成了"这些按钮没有内容"的假事实。
+        # 重试一次仍然取不到，才认作 none。
+        was_retried = False
+        if r["state"] != "got":
+            time.sleep(0.3)
+            r2 = p.hover_tip(snap, auto=n["auto"], name=n["name"], cls=n["class"])
+            if r2["state"] == "got":
+                r, was_retried = r2, True
+                retried.append(n["name"])
         item = {"id": n["id"], "name": n["name"], "cls": n["class"],
-                "bounds": n["bounds"], "tip": r["tip"], "cmd": r["cmd"], "state": r["state"]}
+                "bounds": n["bounds"], "tip": r["tip"], "cmd": r["cmd"], "state": r["state"],
+                "retried": was_retried}
         (got if r["state"] == "got" else none).append(item)
     # 悬停完把鼠标放回画布：气泡不收掉会盖住下面要点的箭头
     l, tp, rr, bb = p.window_rect()
@@ -147,6 +165,7 @@ def collect_tips(p: Probe, t, snap, nodes: list[dict], budget: int) -> dict:
         p._hover_xy(l + (rr - l) // 2, tp + (bb - tp) * 3 // 4)
     return {"candidates": len(cands), "budget": limit,
             "got": got, "none": none,
+            "retried": retried,
             "skipped": max(0, len(cands) - limit)}
 
 
@@ -298,6 +317,12 @@ def main() -> int:
     # 浮层关不干净：这不是"没采到"，是"采完之后环境没恢复"。单列，因为处置不同——
     # 前者要再看那个控件，后者要修点击/收尾流程。
     not_closed: list[str] = []
+    # 回不到首页：状态栏/顶栏面板是全局的，必须在首页采。回不去就等于这几页
+    # 采在了错误的上下文里——页数照样齐，但内容不是那页的。单独记账，计入 partial。
+    home_lost: list[str] = []
+    # 上下文不对：页采到了，但它的功能区身份不是首页——说明点击时界面根本不在
+    # 它该在的地方。这比"没采到"更危险：页数齐、签名齐，看着像全采通了。
+    wrong_ctx: list[str] = []
     p = Probe(t.app, workdir=out, depth=t.depth)
     try:
         p.launch()
@@ -350,7 +375,7 @@ def main() -> int:
                 and identity_of(model_nodes(s.text), t) in ("", want),
                 timeout=3.0)
             page = record(p, t, tag, i, tab["name"], tab["auto"] or tab["class"], "", sigs, rows,
-                          snap=page_snap, entry_cls=tab["class"])
+                          snap=page_snap, entry_cls=tab["class"], parent_text=base.text)
             cover["tabs"][1] += 1
             # 该标签页自己的功能区下拉：点开 → 采 → 再点一次收回
             page_nodes = model_nodes(Path(page["model"]).read_text(encoding="utf-8"))
@@ -392,7 +417,7 @@ def main() -> int:
                     continue
                 record(p, t, sub_tag, i, f"{tab['name']} / {sub['name']}",
                        sub["auto"] or sub["class"], tag, sigs, rows, snap=sub_snap,
-                       entry_cls=sub["class"])
+                       entry_cls=sub["class"], parent_text=page["_snap"].text)
                 cover["ribbon_subs"][1] += 1
                 # 收弹层用 ESC：浮层会把箭头节点替换掉，再点同一个控件不一定收得回（点它反而又开一次）
                 p.press_escape(1)
@@ -417,14 +442,28 @@ def main() -> int:
 
         # 状态栏/顶栏面板是全局的（每页都在），所以先回到首页再采，
         # 否则这些页的 body 会被最后一个标签页（输出）的身份占住。
+        #
+        # 这一段原来只"点一下、等一会儿"，等的结果没人看。实测就这样漏过一次：
+        # 点回首页没生效，`wait_until` 超时返回的仍是"输出"页，后面 3 个状态栏页和
+        # 2 个顶栏页全采在输出页的上下文里（节点 93/94/98 而不是 165/166/170），
+        # 而 `partial` 还是 false——页数齐、签名齐，只有截图校验报了个 SUSPECT，
+        # 没人会因此停下来。所以这里改成：点一次、验一次，最多三次，仍不行就记账。
         if first_tab:
-            try:
-                p.click_at(base, auto=first_tab)
-            except ProbeError as e:
-                # 回不去只是"留给人工看的最后一帧"不理想，不影响已采到的资产，别让它毁掉整轮
-                print(f"  WARN 回首页失败：{str(e)[:100]}")
-            base = wait_until(p, "back_home",
-                              lambda s: identity_of(model_nodes(s.text), t) in ("", home_body))
+            for attempt in range(3):
+                try:
+                    p.click_at(base, auto=first_tab)
+                except ProbeError as e:
+                    print(f"  WARN 回首页点击失败（第{attempt + 1}次）：{str(e)[:100]}")
+                base = wait_until(p, "back_home",
+                                  lambda s: identity_of(model_nodes(s.text), t) in ("", home_body),
+                                  timeout=2.0)
+                here = identity_of(model_nodes(base.text), t)
+                if here in ("", home_body):
+                    break
+                print(f"  WARN 回首页未生效（第{attempt + 1}次）当前 body={here or '-'} nodes={base.nodes}")
+                p.press_escape(1)
+            else:
+                home_lost.append(f"回首页失败，仍停在 body={identity_of(model_nodes(base.text), t) or '-'}")
 
         # 状态栏下拉每页都有：只在根页收一次，避免同一批菜单反复占位
         # 同上：先清掉可能残留的 tooltip，再取基线
@@ -433,6 +472,14 @@ def main() -> int:
         if clean_base.nodes >= 20:
             base = clean_base
         base_sig = signature(base.text)
+        # 基线本身不在首页时不采：宁可报"未采"，也不要把输出页的下拉写成首页的下拉
+        at_home = identity_of(model_nodes(base.text), t) in ("", home_body)
+        if not at_home:
+            for label, kind in ((s["name"], "status_subs") for s in status_subs):
+                unopened.append((kind, f"状态栏 / {label}（基线不在首页，未采）"))
+            for panel in panels:
+                unopened.append(("panels", f"{panel['name']}（基线不在首页，未采）"))
+            status_subs, panels = [], []
         limit = len(status_subs) if a.max_sub == 0 else a.max_sub
         for j, sub in enumerate(status_subs[:limit], 1):
             tag = f"s{j:02d}_{slugify(sub['name'], 'status' + str(j))}"
@@ -448,8 +495,10 @@ def main() -> int:
                 unopened.append(("status_subs", f"状态栏 / {sub['name']}"))
                 p.press_escape(1)
                 continue
-            record(p, t, tag, 0, f"状态栏 / {sub['name']}", sub["auto"] or sub["class"], "00_root",
-                   sigs, rows, snap=sub_snap, entry_cls=sub["class"])
+            row = record(p, t, tag, 0, f"状态栏 / {sub['name']}", sub["auto"] or sub["class"], "00_root",
+                   sigs, rows, snap=sub_snap, entry_cls=sub["class"], parent_text=base.text)
+            if home_body and row["body"] and row["body"] != home_body:
+                wrong_ctx.append(f"状态栏 / {sub['name']}（body={row['body']}）")
             cover["status_subs"][1] += 1
             tips_of[tag] = collect_tips(p, t, sub_snap, model_nodes(sub_snap.text), a.max_tips)
             p.press_escape(1)
@@ -466,8 +515,11 @@ def main() -> int:
                 continue
             panel_snap = wait_until(p, tag,
                                     lambda s: s.nodes >= 40 and signature(s.text) != base_sig)
-            record(p, t, tag, base_idx + j, panel["name"], panel["auto"] or panel["class"], "",
-                   sigs, rows, snap=panel_snap, entry_cls=panel["class"])
+            row = record(p, t, tag, base_idx + j, panel["name"], panel["auto"] or panel["class"], "",
+                   sigs, rows, snap=panel_snap, entry_cls=panel["class"],
+                   parent_text=base.text)
+            if home_body and row["body"] and row["body"] != home_body:
+                wrong_ctx.append(f"顶栏 / {panel['name']}（body={row['body']}）")
             cover["panels"][1] += 1
             tips_of[tag] = collect_tips(p, t, panel_snap, model_nodes(panel_snap.text), a.max_tips)
             p.press_escape(2)  # 弹层用 ESC 收：打开时那个按钮的节点可能被菜单内容替换
@@ -498,10 +550,14 @@ def main() -> int:
         for par, kids in by_parent.items():
             if len(kids) < 3:
                 continue
-            _top_sig, top_n = Counter(k["signature"] for k in kids).most_common(1)[0]
+            # 认页用"增量签名"优先：结构相同的下拉（CAD 的 5 个 rb-sm-arrow）
+            # 只有靠"新增了什么"才分得开；整树签名留着作为无增量时的退路。
+            _sig_of = lambda k: k.get("delta_signature") or k["signature"]  # noqa: E731
+            _top_sig, top_n = Counter(_sig_of(k) for k in kids).most_common(1)[0]
             if top_n >= 3 and top_n / len(kids) >= 0.6:
                 suspect.append((par, top_n, len(kids)))
-        partial = bool(skipped) or bool(unopened) or bool(suspect) or bool(not_closed)
+        partial = (bool(skipped) or bool(unopened) or bool(suspect) or bool(not_closed)
+                   or bool(home_lost) or bool(wrong_ctx))
         index = {
             "target": t.name, "app": t.app, "depth": t.depth, "env": t.env, "pid": p.pid,
             "identity": t.identity, "deny": t.nav.deny,
@@ -517,6 +573,10 @@ def main() -> int:
             "unopened": [f"{k}: {label}" for k, label in unopened],
             # 浮层没关干净：采到了但环境没恢复，后续点击的基线可能已经漂移
             "not_closed": not_closed,
+            # 没回到首页：状态栏/顶栏那几页因此没采（而不是采错了）
+            "home_lost": home_lost,
+            # 采到了但上下文不对：页面身份不是首页，内容不可当该页的证据
+            "wrong_ctx": wrong_ctx,
             # 可疑：这些页记下来了，但同一父页下大多长得一模一样，先别当"已覆盖"
             "suspect": [{"parent": par, "same_sig": n, "of": total} for par, n, total in suspect],
             # 图标按钮的提示文字按页存：页面资产里"这个按钮是什么"从此有出处，
@@ -548,13 +608,19 @@ def main() -> int:
                   f"`{par}` 下 {n}/{total} 个子入口结构完全相同" for par, n, total in suspect)
                + "（不同下拉不可能同构，多半是全都没打开或坐标错位，先别当已覆盖）")
               if suspect else "- 可疑父页：无",
+              ("- **没回到首页**：" + "、".join(f"`{x}`" for x in home_lost)
+               + "（状态栏/顶栏那几页因此没采，不是采错）") if home_lost else "- 没回到首页：无",
+              ("- **上下文不对**：" + "、".join(f"`{x}`" for x in wrong_ctx)
+               + "（页采到了，但功能区身份不是首页——内容不可当该页的证据）")
+              if wrong_ctx else "- 上下文不对：无",
               "",
               "| # | 页面 | 入口控件 | 节点 | 功能区 | 截图校验 | 截图 | 结构签名 |",
               "|---|---|---|---|---|---|---|---|"]
         for r in rows:
             png = Path(r["png"]).name
             md.append(f"| {r['idx']} | {r['name']} | `{r['nav_auto'] or '-'}` | {r['nodes']} | "
-                      f"{r['body'] or '-'} | {r['verdict']} | ![{png}]({png}) | `{r['signature']}`"
+                      f"{r['body'] or '-'} | {r['verdict']} | ![{png}]({png}) | "
+                      f"`{'Δ' + r['delta_signature'] if r['delta_signature'] else r['signature']}`"
                       f"{'' if not r['dedup'] else ' (同 ' + r['dedup'] + ')'} |")
         md += ["", "## 图标按钮的提示文字（悬停取得）", ""]
         got_all = [(slug, it) for slug, blk in tips_of.items() for it in blk.get("got", [])]
@@ -583,9 +649,16 @@ def main() -> int:
             # 下游只解析 PAGES_OK 的话会把它当普通的 partial 一带而过。
             print(f"PAGES_SUSPECT parent={par} same_sig={n}/{total} "
                   f"（不同下拉同构 → 多半没打开，别当已覆盖）")
+        for msg in home_lost:
+            print(f"PAGES_HOME_LOST {msg}")
+        for msg in wrong_ctx:
+            print(f"PAGES_WRONG_CTX {msg}")
         print(f"PAGES_OK pages={len(rows)} uniq={len(sigs)} partial={str(partial).lower()} "
               f"subs={cover['ribbon_subs'][1]}/{cover['ribbon_subs'][0]} "
-              f"tips={sum(len(b.get('got', [])) for b in tips_of.values())} out={out}")
+              f"tips={sum(len(b.get('got', [])) for b in tips_of.values())} "
+              # 重试次数是悬停传感的健康度：这个数大了说明第一遍悬停不可靠，
+              # 而不是"产品没有提示"。单列出来，别混进 tips 总数。
+              f"retry={sum(len(b.get('retried', [])) for b in tips_of.values())} out={out}")
         return 0
     finally:
         try:

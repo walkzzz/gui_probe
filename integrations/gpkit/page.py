@@ -42,6 +42,27 @@ def signature(text: str) -> str:
     return hashlib.sha1(json.dumps(keys, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
 
 
+def delta_signature(parent_text: str, child_text: str) -> str:
+    """子页相对父页**新增**那部分的结构签名；没有新增返回空串。
+
+    为什么不直接给整树签名加上 name：窗口一变宽/变窄，功能区会重排甚至溢出，
+    父页节点整批变样，子页签名跟着漂，于是同一个下拉在两轮里认成两页。
+    而"这个下拉里有哪些命令"没变——只看增量就与窗口尺寸无关。
+
+    必须带 name：CAD 的 5 个 `rb-sm-arrow` 菜单项都是同一个 class，
+    只看 (类型, 标识) 的话「矩形 options」和「修剪 options」完全一样，
+    这正是它俩长期共用一个签名的原因。
+    """
+    def bag(text: str) -> Counter:
+        return Counter((n["type"], n["name"] or "", n["class"]) for n in model_nodes(text))
+
+    added = bag(child_text) - bag(parent_text)
+    if not added:
+        return ""
+    return hashlib.sha1(json.dumps(sorted(added.elements()), ensure_ascii=False).encode("utf-8")
+                        ).hexdigest()[:12]
+
+
 def body_of(text: str, identity: dict) -> str:
     """页面身份：取档案指定的那一列（CAD 是功能区标题 rb-body），比节点数可靠。"""
     cls_key = (identity or {}).get("class", "")
