@@ -19,6 +19,7 @@ import fnmatch
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
@@ -111,6 +112,9 @@ KIND_UNKNOWN = "unclassified"
 # 不稳定率告警线：f 到这个水平，本轮通过率就不能当趋势基点了。
 # 10% 不是推导出来的数——本项目历史上 f 一直是 0，取一个"明显异常但不会天天响"的保守值。
 FLAKY_ALARM_PCT = 10.0
+# 算 f 至少要几轮同一干预段内的结果。少于这个数就报"样本不足"而不是报 0 ——
+# 1 轮里"既过又挂"在数学上不可能，报 0 等于用"还没测"冒充"很稳"。
+MIN_RUNS_FOR_F = 3
 
 # 严重度：只用于"先看哪条"，不参与通过率。顺序常量给排序用。
 SEV_BLOCKER = "blocker"
@@ -286,11 +290,14 @@ def _parse_ts(s: str) -> float | None:
         return None
 
 
-def sensor_trust(flaky_rate: float, partial, unopened: int, leftover: int) -> tuple[bool, list[str]]:
+def sensor_trust(flaky_rate: float, partial, unopened: int, leftover: int,
+                 f_ready: bool = True, f_runs: int = 0, f_need: int = 3) -> tuple[bool, list[str]]:
     """这一轮的 p 值不值得信。
 
     p 是"观察到的结果"，但传感器自己也可能失真：
     - f 高 → 同一输入两种结果，通过率是在噪声里挑出来的；
+    - f 样本不足 → 只有 1 轮时"既过又挂"在数学上不可能出现，于是 f 必然是 0。
+      把它当成"很稳"是真绿里最隐蔽的一种：**它没测出噪声，只因为还没测够**；
     - partial / unopened → 有导航分支没采到，覆盖边界是猜的，漏掉的页面里可能就有失败；
     - leftover → 上一轮进程没关干净，本轮可能连到旧实例，测的不是新构建。
 
@@ -298,7 +305,9 @@ def sensor_trust(flaky_rate: float, partial, unopened: int, leftover: int) -> tu
     阈值 10% 不是理论推导出来的，是本项目在 f 一直为 0 的情况下取的保守值，可调。
     """
     why: list[str] = []
-    if flaky_rate >= FLAKY_ALARM_PCT:
+    if not f_ready:
+        why.append(f"f 样本不足（同一干预段内只有 {f_runs}/{f_need} 轮）")
+    elif flaky_rate >= FLAKY_ALARM_PCT:
         why.append(f"f={flaky_rate}%≥{FLAKY_ALARM_PCT:g}%")
     if partial:
         why.append("partial=页面未采全")
@@ -309,7 +318,31 @@ def sensor_trust(flaky_rate: float, partial, unopened: int, leftover: int) -> tu
     return (not why), why
 
 
-def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5) -> dict:
+def gate_epoch(root: Path) -> str:
+    """当前"判据版本"：最近一次改动套件/判据代码的提交 sha。
+
+    为什么需要它：f 是个滑动窗口，而窗口里可以横跨一次修复。0.1.36 修掉"收尾不发
+    ESC 也不验"之后，后 4 轮全过，可 f 仍报 10.3%——因为窗口里还留着修复前那一轮的
+    3 条挂。这不是"没修好"，是**把修之前的故障记在修之后的账上**，于是指标永远慢半拍，
+    慢到人会开始怀疑修复到底有没有用。
+
+    修法不是把窗口缩短（那是调参数让它变好看），而是标记干预点：只拿"同一段判据"下
+    的轮次算 f。判据一改，段就换了，f 从头开始数；但缺陷本身没修的话，新段里照样会挂。
+    """
+    paths = ["integrations/products", "integrations/gpkit",
+             "tools/testpoints.py", "scripts/test-product.ps1"]
+    try:
+        out = subprocess.run(["git", "-C", str(root), "log", "-1", "--format=%H", "--", *paths],
+                             capture_output=True, text=True, timeout=20)
+        if out.returncode == 0:
+            return out.stdout.strip()
+    except Exception:
+        pass
+    return ""
+
+
+def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5,
+                epoch: str = "", persist: bool = True) -> dict:
     """不稳定用例率 f：同一条用例在最近几轮里既通过又失败。
 
     这是"噪声"度量，不是"缺陷"度量。没有它，一次偶发点击失败会被记成一条新缺陷，
@@ -317,6 +350,12 @@ def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5) -
 
     逐用例结果必须落盘：只存汇总（通过率）就算不出 f —— 通过率从 100% 掉到 96%
     既可能是"4 条新缺陷"，也可能是"1 条 flaky 跑了 4 次"，两者处置完全不同。
+
+    只统计**同一干预段**（`epoch` 相同）的连续尾部。跨过一次判据改动，之前的挂是在
+    验另一套判据，拿它算现在的不稳定率没有意义（详见 `gate_epoch`）。
+
+    样本不足时不做结论：1 轮里"既过又挂"数学上不可能，于是 f 必然 0 —— 那不是稳，
+    是还没测。返回 `ready=False`，由 `sensor_trust` 判成不可信。
     """
     hist: list[dict] = []
     if hist_path.exists():
@@ -327,23 +366,39 @@ def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5) -
                 except json.JSONDecodeError:
                     pass
     cur = {f"{c['classname']}::{c['name']}": c["status"] for c in cases}
-    hist.append({"ts": now, "results": cur})
+    hist.append({"ts": now, "results": cur, "epoch": epoch})
+
+    # 只取同一段：从尾部往前，遇到不同 epoch 就停。
+    # epoch 为空（不在 git 仓库里、或取不到）时退化成旧行为：整段都算，但标记 ready 需满足轮数。
+    seg: list[dict] = []
+    for h in reversed(hist):
+        if (h.get("epoch") or "") != epoch:
+            break
+        seg.append(h)
+    seg.reverse()
+    seg = seg[-window:]
+
     hist = hist[-window:]
-    hist_path.parent.mkdir(parents=True, exist_ok=True)
-    hist_path.write_text("\n".join(json.dumps(h, ensure_ascii=False) for h in hist) + "\n",
-                         encoding="utf-8")
+    # persist=False 用于"只算不算数"的干跑（`--no-append`）。
+    # 之前 `--no-append` 只关掉了趋势文件，用例账本照写——名字骗人，
+    # 一次"我就看看"的试跑会凭空多出一轮历史，把样本数算多。
+    if persist:
+        hist_path.parent.mkdir(parents=True, exist_ok=True)
+        hist_path.write_text("\n".join(json.dumps(h, ensure_ascii=False) for h in hist) + "\n",
+                             encoding="utf-8")
 
     ids: set[str] = set()
-    for h in hist:
+    for h in seg:
         ids |= set(h.get("results") or {})
     flaky = []
     for tid in sorted(ids):
-        seen = {h["results"][tid] for h in hist if tid in (h.get("results") or {})}
+        seen = {h["results"][tid] for h in seg if tid in (h.get("results") or {})}
         seen.discard("skip")
         if "pass" in seen and "fail" in seen:
             flaky.append(tid)
-    return {"runs": len(hist), "cases": len(ids), "flaky": flaky,
-            "rate": round(len(flaky) / len(ids) * 100, 1) if ids else 0.0}
+    return {"runs": len(seg), "cases": len(ids), "flaky": flaky,
+            "rate": round(len(flaky) / len(ids) * 100, 1) if ids else 0.0,
+            "ready": len(seg) >= MIN_RUNS_FOR_F, "epoch": epoch}
 
 
 def mttr_days(ledger: dict) -> float | None:
@@ -403,7 +458,9 @@ def main() -> int:
 
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
     # 先算 f 再记缺陷：一条失败到底算产品问题还是测试系统问题，要拿 flaky 当判据。
-    fl = flaky_stats(cases, Path(a.cases_history), now, a.flaky_window)
+    epoch = gate_epoch(Path(__file__).resolve().parents[1])
+    fl = flaky_stats(cases, Path(a.cases_history), now, a.flaky_window, epoch,
+                     persist=not a.no_append)
     sev_rules = load_severity_rules(a.target or None)
     ledger = update_defects(cases, Path(a.ledger), now, set(fl["flaky"]), sev_rules)
     open_def = [d for d in ledger["defects"].values() if d["status"] in ("open", "reopened")]
@@ -448,11 +505,14 @@ def main() -> int:
         "reopened": re_n,
         "pass_rate": round(passed / total * 100, 1) if total else 0.0,
         "flaky_rate": fl["rate"], "flaky_cases": fl["flaky"], "flaky_runs": fl["runs"],
+        "flaky_ready": fl["ready"], "flaky_epoch": (fl["epoch"] or "")[:7],
         "mttr_days": tau,
     }
 
     # 传感可信度：先判这一轮的 p 能不能用，再谈它涨了还是跌了。
-    trust, trust_why = sensor_trust(fl["rate"], partial, unopened, a.leftover)
+    trust, trust_why = sensor_trust(fl["rate"], partial, unopened, a.leftover,
+                                    f_ready=fl["ready"], f_runs=fl["runs"],
+                                    f_need=MIN_RUNS_FOR_F)
     row["sensor_trust"] = trust
     row["sensor_trust_why"] = trust_why
 
@@ -489,7 +549,10 @@ def main() -> int:
         return "n/a" if x is None else f"{x}{unit}"
 
     print(f"STATE p={row['pass_rate']}% cΔ=n/a d=n/a e=n/a τ={_v(tau, 'd')} "
-          f"tfb={row['duration_s']}s f={row['flaky_rate']}%")
+          f"tfb={row['duration_s']}s f={row['flaky_rate']}%"
+          + ("" if fl["ready"] else f"(n={fl['runs']}/{MIN_RUNS_FOR_F})"))
+    if fl["epoch"]:
+        print(f"STATE 判据段 epoch={fl['epoch'][:7]} 同段轮数={fl['runs']}（跨段不合并算 f）")
     print("STATE_MISSING cΔ d e（cΔ 无行级覆盖映射；d 无统一代码量口径；e 无线上缺陷信号）")
     if trust:
         print("SENSOR trust=true")

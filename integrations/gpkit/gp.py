@@ -324,16 +324,25 @@ class Probe:
 
         首次坐标点击常常只把窗口激活、没落到控件上（和 click_verified 是同一个坑），
         所以结构没变就再点一次；两次都没变才算失败。
+
+        还有第三种情况，比"没点中"更阴：**点的那一刻窗口不在前台**。tap.py 每次点击前
+        会把窗口抬到前台并置顶，但前台锁可能被拒（`front=0`），那一下坐标就落到压在
+        上面的终端/编辑器上——树里毫无变化，和"点空了"长得一模一样。所以 front 要
+        一路传出来：`front=False` 的那一次不计入重试预算，先重抬前台再点。
+        （0.1.39 的 `捕捉栅格设置` 就是这么挂的：added=10 说明点到了控件上的气泡，
+        但没有弹层，事后却分不清是环境抢了前台还是 SUT 真的没开。）
         """
-        d: dict = {"added": 0, "removed": 0, "changed": 0}
+        d: dict = {"added": 0, "removed": 0, "changed": 0, "front": True, "blind": 0}
         attempts = _locators(auto, name, cls)
         # WebView2 的无障碍树会"断连即收"：拿到只有窗口框架的快照时坐标全在壳上，
         # 点下去什么都不会发生。先补一次完整树再取点。
         snap = before if before.nodes >= 20 else self.wait_nodes(40, tag="at_wait")
         after = snap
-        for i in range(retries + 1):
+        i = 0
+        while i <= retries:
             out = ""
             found = False
+            front = True
             for how in attempts:
                 r = subprocess.run(
                     [sys.executable, str(ROOT / "tools" / "tap.py"), "--snapshot", str(snap.raw),
@@ -343,6 +352,7 @@ class Probe:
                 out = (r.stdout or "") + (r.stderr or "")
                 if "verdict=OK" in out:
                     found = True
+                    front = "front=0" not in out
                     break
             if not found:
                 # 传进来的快照可能是上一页的（比如切页后还没重采），先在当前树上重新定位一次；
@@ -361,17 +371,25 @@ class Probe:
                         out = (r.stdout or "") + (r.stderr or "")
                         if "verdict=OK" in out:
                             found = True
+                            front = "front=0" not in out
                             break
             if not found:
                 raise ProbeError(f"click_at 定位不到唯一控件 auto={auto} name={name} class={cls}: "
                                  f"{out.strip()[:160]}")
+            d["front"] = front
+            if not front and d["blind"] < 2:
+                # 抬前台被拒：那一下很可能点到别的窗口上了。重抬再点，不消耗重试预算。
+                d["blind"] += 1
+                self.focus()
+                continue
             time.sleep(0.3 if i == 0 else 0.5)
             after = self.snap("at")
             if after.nodes < 20:                     # 点完树塌了（窗口被别的窗口压住）
                 after = self.wait_nodes(40, tag="at")
-            d = self.diff(snap, after)
+            d.update(self.diff(snap, after))
             if d["added"] + d["removed"] + d["changed"] >= 1:
                 break
+            i += 1
         d["how"] = "tap"
         d["after"] = after
         return d

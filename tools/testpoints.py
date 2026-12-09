@@ -278,8 +278,25 @@ def probe():
 
 
 def _tree(probe, tag: str):
-    """取一棵可信的树：WebView2 的树会随前台丢失塌回壳体，统一等到 >=40 节点。"""
-    return probe.wait_nodes(40, tag=tag)
+    """取一棵可信的树。
+
+    `nodes >= 40` 当不了"树健康"的判据：WebView2 的 UIA 提供者失效时会塌回
+    "通用控件视图"——节点数反而**更多**（169/214 个容器壳），DOM 层一个都没有。
+    0.1.39 实测：窗口被别的窗口抢了前台之后，`test_sub_panel_opens` 里 4 条、
+    `test_panel_opens` 2 条都挂在"点不到 rbtab-home"，而每一次 `wait_nodes(40)`
+    都返回成功。用节点数做代理，坏的方向上它根本不响。
+
+    判据换成结构契约：树里必须出现本目标的 identity 节点（rb-body）。
+    等不到就先抬前台——UIA 提供者多半是被"失去前台"弄睡的。
+    """
+    cls = IDENTITY["class"]
+    snap = None
+    for attempt in range(3):
+        snap = probe.wait_nodes(40, tag=tag if attempt == 0 else f"{{tag}}_r{{attempt}}")
+        if not cls or cls in snap.text:
+            return snap
+        probe.focus()
+    raise AssertionError(("无障碍树里没有 %s（UIA 已塌回壳体）" % cls, tag, snap.nodes))
 
 
 def _goto(probe, nav: str, expect_body: str, tries: int = 3) -> None:
@@ -356,13 +373,14 @@ def test_sub_panel_opens(probe, sub):
         after = _tree(probe, "sub_after")
         sig = signature(after.text)
         tries.append((i, d.get("added"), d.get("removed"), d.get("changed"), after.nodes,
-                      sig == before_sig))
+                      sig == before_sig, d.get("front"), d.get("blind")))
         if after.nodes >= 40 and sig != before_sig:
             opened = after
             break
-    # 失败信息要能分清四件事：点歪了（diff 全 0）、点到了但没弹层（diff>0 而签名不变）、
-    # 弹层开了又被别的东西盖住、以及最常见的——基线本身就不在该在的页上。
-    # 只报 "155 → 155" 时这四种看起来一模一样，只能靠猜去改用例。
+    # 失败信息要能分清五件事：点歪了（diff 全 0）、点到了但没弹层（diff>0 而签名不变）、
+    # 弹层开了又被别的东西盖住、基线本身就不在该在的页上，以及
+    # **点的那一刻窗口被别的窗口压在下面**（`front=False`，blind 记重抬了几次）。
+    # 只报 "155 → 155" 时这五种看起来一模一样，只能靠猜去改用例。
     assert opened is not None, (sub["ctl"], before.nodes, before_body, sub.get("body", ""), tries)
     probe.press_escape(2)                    # 收弹层用 ESC：浮层会把箭头节点替换掉，再点不一定收得回
 
