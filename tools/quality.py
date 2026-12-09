@@ -426,9 +426,12 @@ def gate_epoch(root: Path) -> str:
 DUR_ENV_RATIO = 2.0    # 整轮每例中位数相对基线 ≥ 2 倍 → 环境变慢，不是代码变慢
 DUR_SPIKE_RATIO = 3.0  # 单例相对基线 ≥ 3 倍，而整轮没怎么变 → 单点变慢（代码/用例）
 DUR_BASE_RUNS = 3      # 拿最近几轮"带逐例时长"的记录做基线
+DUR_DRIFT_RATIO = 1.5  # 比历史能力线慢到这个倍数、且没有突变 → 缓慢漂移
+DUR_ANCHOR_MIN_RUNS = 2  # 少于两轮历史谈不上"能力线"，只能算"目前的样子"
 
 
-def dur_stats(case_times: dict[str, float], hist: list[dict]) -> dict:
+def dur_stats(case_times: dict[str, float], hist: list[dict],
+              ack_ratio: float | None = None) -> dict:
     """时长能不能比：先把"整轮变慢（环境）"和"单点变慢（代码）"分开。
 
     0.1.41 那轮 29 条全过，耗时 1944s，上一版同一条套件 617s。同一份代码、同一台机器，
@@ -452,7 +455,8 @@ def dur_stats(case_times: dict[str, float], hist: list[dict]) -> dict:
     if not case_times:
         return {"verdict": "none", "n": 0, "median": None, "max": None,
                 "env_ratio": None, "top_ratio": None, "top_case": "",
-                "base_runs": 0, "legacy_runs": 0}
+                "base_runs": 0, "legacy_runs": 0,
+                "anchor_ratio": None, "anchor_runs": 0, "acked": False}
 
     vals = list(case_times.values())
     median = statistics.median(vals)
@@ -488,17 +492,59 @@ def dur_stats(case_times: dict[str, float], hist: list[dict]) -> dict:
     else:
         verdict = "ok"
 
+    anchor_ratio, anchor_runs = _dur_anchor(case_times, hist)
+    # 缓慢漂移：近轮基线已经跟着现状走平（所以不判 env），但和历史能力线比明显慢了。
+    # 这一条是 0.1.42 漏掉的：基线取"最近 3 轮"，环境每轮慢 10% 时每轮都在带内，
+    # 一年下来慢三倍也永远 ok —— 基线会跟着现状漂，漂到最后就是"现在这样也行"。
+    drift = (verdict == "ok" and anchor_ratio is not None
+             and anchor_ratio >= DUR_DRIFT_RATIO)
+    # 人显式接受过的慢，就不再每轮重复喊（但倍数照打，别把接受做成遗忘）。
+    acked = bool(drift and ack_ratio and anchor_ratio <= ack_ratio * 1.2)
+
     return {"verdict": verdict, "n": len(case_times), "median": round(median, 1),
             "max": round(case_times[top_id], 1), "env_ratio": env_ratio,
             "top_ratio": top_ratio,
             # 尖峰指向的用例只在 spike 判决下有意义；ok/env 时留空，免得被误读成"这例有问题"
             "top_case": spike_case if verdict == "spike" else "",
-            "base_runs": base_runs, "legacy_runs": legacy}
+            "base_runs": base_runs, "legacy_runs": legacy,
+            "anchor_ratio": anchor_ratio, "anchor_runs": anchor_runs,
+            "drift": drift, "acked": acked}
+
+
+def _dur_anchor(case_times: dict[str, float], hist: list[dict]) -> tuple[float | None, int]:
+    """历史"能力线"：这台机器状态最好时，每一条用例要多少秒。
+
+    为什么不能只用"最近 3 轮"：那是移动基线，每轮都被现状拉一点。环境每轮退 10%，
+    每轮都在 ×2 带内，一年慢三倍也一路 ok——**基线跟着现状漂，漂到最后就是"现在这样也行"**。
+
+    所以另立一条不随现状动的参考线：逐例取历史最低（不足 5 轮就取最小；够了取 20% 分位，
+    防止某一轮的偶然快照把线拉到不可能）。它回答的是"这机器能有多快"，不是"最近怎么样"。
+
+    它认不出**从来没记过**的过去：账本里没有逐例时长的那些轮次（0.1.41 之前）补不回来，
+    所以这条线只能从有记录的那天起算，线本身也会随时间被新的"更快"记录拉低——那是应该的。
+    """
+    rounds = [h.get("case_times") or {} for h in hist]
+    rounds = [r for r in rounds if r]
+    if len(rounds) < DUR_ANCHOR_MIN_RUNS:
+        return None, len(rounds)
+    ratios = []
+    for tid, cur in case_times.items():
+        series = [r[tid] for r in rounds if tid in r]
+        if len(series) < DUR_ANCHOR_MIN_RUNS:
+            continue
+        series.sort()
+        anchor = series[0] if len(series) < 5 else series[max(0, int(len(series) * 0.2) - 1)]
+        if anchor > 0:
+            ratios.append(cur / anchor)
+    if not ratios:
+        return None, len(rounds)
+    return round(statistics.median(ratios), 2), len(rounds)
 
 
 def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5,
                 epoch: str = "", persist: bool = True,
-                case_times: dict[str, float] | None = None) -> dict:
+                case_times: dict[str, float] | None = None,
+                ack_ratio: float | None = None) -> dict:
     """不稳定用例率 f：同一条用例在最近几轮里既通过又失败。
 
     这是"噪声"度量，不是"缺陷"度量。没有它，一次偶发点击失败会被记成一条新缺陷，
@@ -530,7 +576,7 @@ def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5,
             cur_bucket[tid] = failure_bucket(c.get("message") or "")
     # 时长归因要用"本轮之前"的历史，所以先算再 append。
     ct = {k: round(v, 1) for k, v in (case_times or {}).items()}
-    dur = dur_stats(ct, hist)
+    dur = dur_stats(ct, hist, ack_ratio)
     hist.append({"ts": now, "results": cur, "buckets": cur_bucket, "epoch": epoch,
                  "case_times": ct, "dur": dur})
 
@@ -613,6 +659,10 @@ def main() -> int:
                     help="逐用例结果历史，用来算不稳定用例率（同一条既过又挂）")
     ap.add_argument("--flaky-window", type=int, default=5, help="算 flaky 时回看几轮")
     ap.add_argument("--target", default="", help="产品档案名（targets/<n>.json 里的 severity 段决定严重度）")
+    ap.add_argument("--anchor-ack", default="draft/reports/anchor-ack.json",
+                    help="人显式接受过的慢（能力线倍数）；有它就不再每轮重复提示")
+    ap.add_argument("--accept-slow", action="store_true",
+                    help="把本轮的能力线倍数记成已接受（慢是你认过的，不是没人发现）")
     a = ap.parse_args()
 
     reports = Path(a.reports)
@@ -647,8 +697,24 @@ def main() -> int:
     # 先算 f 再记缺陷：一条失败到底算产品问题还是测试系统问题，要拿 flaky 当判据。
     epoch = gate_epoch(Path(__file__).resolve().parents[1])
     case_times = {f"{c['classname']}::{c['name']}": c["time"] for c in cases}
+    # 人之前认过的慢：读一次，让"接受"是个显式动作，而不是靠没人看就等于接受。
+    ack_ratio = None
+    ack_path = Path(a.anchor_ack)
+    if ack_path.exists():
+        try:
+            ack_ratio = float(json.loads(ack_path.read_text(encoding="utf-8")).get("ratio") or 0) or None
+        except (json.JSONDecodeError, ValueError, TypeError):
+            ack_ratio = None
     fl = flaky_stats(cases, Path(a.cases_history), now, a.flaky_window, epoch,
-                     persist=not a.no_append, case_times=case_times)
+                     persist=not a.no_append, case_times=case_times, ack_ratio=ack_ratio)
+    if a.accept_slow:
+        ar = fl["dur"].get("anchor_ratio")
+        if ar:
+            ack_path.parent.mkdir(parents=True, exist_ok=True)
+            ack_path.write_text(json.dumps({"ts": now, "ratio": ar,
+                                            "note": "人工接受：这台机器当前速度就是这样"},
+                                           ensure_ascii=False), encoding="utf-8")
+            print(f"ANCHOR_ACK ratio=×{ar} → {ack_path.name}（以后不再重复提示，倍数照打）")
     sev_rules = load_severity_rules(a.target or None)
     ledger = update_defects(cases, Path(a.ledger), now, set(fl["flaky"]), sev_rules)
     open_def = [d for d in ledger["defects"].values() if d["status"] in ("open", "reopened")]
@@ -777,6 +843,14 @@ def main() -> int:
     elif durs["verdict"] == "ok":
         print(f"STATE dur 中位={durs['median']}s 基线轮数={durs['base_runs']} "
               f"×{durs['env_ratio']} 与基线一致")
+    # 能力线：不随现状漂的那条参考。近轮基线只认突变，"每轮慢一点"它永远看不见。
+    if durs.get("anchor_ratio"):
+        tag = "" if not durs.get("drift") else ("（已接受）" if durs.get("acked") else "（未接受）")
+        print(f"ANCHOR 能力线 ×{durs['anchor_ratio']}（{durs['anchor_runs']} 轮历史最低值）{tag}")
+    if durs.get("drift") and not durs.get("acked"):
+        print(f"  → 没有突变，但已比这台机器最好时慢 ×{durs['anchor_ratio']}。"
+              f"慢是会自己变成常态的，得有人决定：换条件 / 砍用例 / 明确接受"
+              f"（`--accept-slow` 记下接受，倍数照打）")
     if trust:
         print("SENSOR trust=true")
     else:

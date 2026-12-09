@@ -228,3 +228,60 @@ def test_case_runs_ledger_records_case_times(tmp_path):
     row = _json.loads(line)
     assert row["case_times"] == {"c::x": 12.3}
     assert row["dur"]["median"] == 12.3
+
+
+def _series(scale, n=6, base=20.0):
+    return {f"c::case{i}": round((base + i) * scale, 1) for i in range(n)}
+
+
+def test_dur_anchor_catches_creep_that_trailing_baseline_misses():
+    """每轮慢 10%：近轮基线跟着走，永远 ok；能力线不跟，迟早报警。
+
+    这是 0.1.42 漏掉的形态。基线取"最近 3 轮"，环境每轮退一点，每轮都在 ×2 带内，
+    一年慢三倍也一路 ok——基线跟着现状漂，漂到最后就是"现在这样也行"。
+    """
+    from tools.quality import dur_stats
+
+    hist = [{"case_times": _series(1.0)}, {"case_times": _series(1.1)},
+            {"case_times": _series(1.2)}, {"case_times": _series(1.3)}]
+    d = dur_stats(_series(1.6), hist)
+    assert d["verdict"] == "ok"                 # 和最近几轮比，确实没突变
+    assert d["env_ratio"] < 2.0
+    assert d["anchor_ratio"] == 1.6             # 和"这台机器最好时"比，慢了 60%
+    assert d["drift"] is True
+    assert d["acked"] is False
+
+
+def test_dur_anchor_needs_two_rounds_and_ignores_one_lucky_round():
+    """一轮历史谈不上能力线；但两轮里有一次特别快，线就该按快的那次算。"""
+    from tools.quality import dur_stats
+
+    assert dur_stats(_series(1.0), [{"case_times": _series(1.0)}])["anchor_ratio"] is None
+
+    hist = [{"case_times": _series(1.6)}, {"case_times": _series(1.0)}]
+    d = dur_stats(_series(1.55), hist)
+    assert d["anchor_ratio"] == 1.55            # 按 min（1.0 那轮），不是按均值
+
+
+def test_accept_slow_is_an_explicit_action_not_amnesia():
+    """接受过的慢不再重复喊，但倍数照打——接受不是遗忘。"""
+    from tools.quality import dur_stats
+
+    hist = [{"case_times": _series(1.0)}, {"case_times": _series(1.3)}]
+    cur = _series(1.6)
+    plain = dur_stats(cur, hist)
+    acked = dur_stats(cur, hist, ack_ratio=1.6)
+    assert plain["drift"] is True and plain["acked"] is False
+    assert acked["drift"] is True and acked["acked"] is True
+    assert acked["anchor_ratio"] == plain["anchor_ratio"]   # 数字不变，只是不再喊
+
+
+def test_anchor_does_not_rescue_data_never_recorded(tmp_path):
+    """账本里没有逐例时长的轮次补不回来：能力线只能从有记录那天起算。"""
+    from tools.quality import dur_stats
+
+    hist = [{"results": {}}, {"results": {}}]      # 老账本：有结果、没时长
+    d = dur_stats(_series(1.0), hist)
+    assert d["anchor_ratio"] is None
+    assert d["anchor_runs"] == 0
+    assert d["verdict"] == "no_base"

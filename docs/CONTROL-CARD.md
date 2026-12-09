@@ -22,7 +22,7 @@
 | T4 | 技术 | 选层：改哪就跑哪，且不漏层 | git diff vs 规则表 → 未命中就全量 | 输出 `PLAN` / `PLAN_EST`，`-Run` 分段执行 | dashboard |
 | T5 | 技术 | 被测对象未更换：证据记的 exe 指纹 = 现在这个 exe | `evidence.sut.sha256` vs 当前 `Get-FileHash`；`evidence.sut.path` vs `targets/<n>.json` | `EVIDENCE_FAIL reason=sut_changed` → 门禁红，旧结论不适用 | loop |
 | T6 | 技术 | 证据对应确定的提交：`dirty=false` 且 sha 是 HEAD 的祖先 | `evidence.dirty` / `evidence.sha` + `merge-base --is-ancestor` | `EVIDENCE_FAIL reason=dirty/orphan` → 门禁红，先提交再跑 | loop |
-| T7 | 技术 | 时长可比性：整轮变慢（环境）与单点变慢（代码）分开 | junit 逐例 `time` → 逐例相对基线倍数，取中位与最大值 | `STATE dur` 标归因，`delta_dur` 标"环境漂移，不可比" | dashboard（还没设"多慢算超时"的阈值） |
+| T7 | 技术 | 时长可比性：整轮变慢（环境）、单点变慢（代码）、缓慢漂移（现状把基线拖走）三者分开 | junit 逐例 `time` → 近轮倍数中位/最大 + 历史能力线（逐例最低）倍数 | `STATE dur` 标归因；能力线 ≥×1.5 且无突变 → 要求人显式决定 | dashboard（还没设"多慢算超时"的阈值） |
 | R1 | 可靠性 | 实例残留：收尾后进程 0（含 WebView2 子进程） | `evidence.leftover` → >0 | `EVIDENCE_FAIL reason=leftover` → 门禁红 | loop |
 | R2 | 可靠性 | 并发互斥：同一时刻只有一条流水线在动被测程序 | `draft/.run.lock` → 锁在且 pid 活着 | `exit 2 runner-busy`，stale 锁自动接管 | dashboard |
 | R3 | 可靠性 | 不可逆动作护栏：清空前先留一份能恢复的旧资产 | `pages.bak` 是否存在 → 采集失败 | 保留 `.bak` + 打印恢复命令，只有采全才删 | dashboard |
