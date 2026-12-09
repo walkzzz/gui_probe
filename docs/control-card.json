@@ -116,6 +116,30 @@
       "status": "loop"
     },
     {
+      "id": "T5",
+      "layer": "技术闭环",
+      "name": "被测对象未更换",
+      "goal": "证据记的 SUT 指纹（exe 的 sha256）与当前一致，且 targets 指向的仍是同一个 exe",
+      "sensor": "evidence.sut.sha256 vs 当前 Get-FileHash；evidence.sut.path vs targets/<n>.json 的 app",
+      "threshold": "哈希不同，或路径不同",
+      "action": "EVIDENCE_FAIL reason=sut_changed → 门禁红；那些断言验的是旧程序，结论不适用",
+      "owner": "scripts/test-product.ps1（产出）→ scripts/check-evidence.ps1（把关）",
+      "prove": "scripts/check-evidence.ps1@@Fail \"sut_changed\"",
+      "status": "loop"
+    },
+    {
+      "id": "T6",
+      "layer": "技术闭环",
+      "name": "证据对应确定的提交",
+      "goal": "证据是在干净工作区里跑的（dirty=false），且它的 sha 是当前 HEAD 的祖先",
+      "sensor": "evidence.dirty / evidence.sha + git merge-base --is-ancestor",
+      "threshold": "dirty=true，或 sha 不是 HEAD 的祖先",
+      "action": "EVIDENCE_FAIL reason=dirty/orphan → 门禁红；先提交、再跑、再发版",
+      "owner": "scripts/test-product.ps1（产出）→ scripts/check-evidence.ps1（把关）",
+      "prove": "scripts/check-evidence.ps1@@Fail \"dirty\"",
+      "status": "loop"
+    },
+    {
       "id": "R6",
       "layer": "可靠性闭环",
       "name": "MTTR τ",

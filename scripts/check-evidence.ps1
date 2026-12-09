@@ -50,6 +50,35 @@ if ($ev.dirty) {
   Fail "dirty" ("证据是在有未提交改动的工作区里跑出来的（{0}）——它对应的是'HEAD + 没入库的改动'，提交后无法复现。先提交，再跑：pwsh -NoProfile -File scripts\test-product.ps1 -Target {1} -MaxSub 0" -f $files, $Target)
 }
 
+# 被测对象的指纹。evidence 的 sha 说的是"探针仓库是哪版"，可决定这 N 条断言成不成立
+# 的是那个 exe。它被换掉/升级/换成另一份构建，证据不会知道——于是绿灯会继续给一个
+# 从没测过的程序背书。这是"传感器本身可信"的反面：输入换了，仪表还在报旧数。
+if (-not $ev.sut) {
+  Fail "sut_missing" ("证据里没有被测程序指纹（0.1.41 之前跑的）。重跑一次：pwsh -NoProfile -File scripts\test-product.ps1 -Target {0} -MaxSub 0" -f $Target)
+}
+$sutPath = "$($ev.sut.path)"
+if (-not $sutPath) { Fail "sut_missing" "证据里的被测程序路径是空的" }
+if (-not (Test-Path -LiteralPath $sutPath)) {
+  Fail "sut_missing" ("证据里的被测程序现在不存在：{0}（装了新版本？换目录了？）" -f $sutPath)
+}
+$curHash = (Get-FileHash -LiteralPath $sutPath -Algorithm SHA256).Hash.ToLower()
+$evHash = "$($ev.sut.sha256)".ToLower()
+if ($curHash -ne $evHash) {
+  Fail "sut_changed" ("被测程序换过了（{0}：证据 sha256={1}，现在 {2}）。那些断言验的是旧程序，重跑：pwsh -NoProfile -File scripts\test-product.ps1 -Target {3} -MaxSub 0" -f (Split-Path -Leaf $sutPath), $evHash.Substring(0, 12), $curHash.Substring(0, 12), $Target)
+}
+
+# 连档案指向都换了，说明测的对象整个变了，不只是同一个 exe 被重新编译。
+$profPath = Join-Path $root "targets\$Target.json"
+if (Test-Path -LiteralPath $profPath) {
+  try {
+    $prof = Get-Content -LiteralPath $profPath -Raw | ConvertFrom-Json
+    $profApp = ("$($prof.app)" -replace "^path:", "")
+    if ($profApp -and ([IO.Path]::GetFullPath($profApp) -ne [IO.Path]::GetFullPath($sutPath))) {
+      Fail "sut_changed" ("targets/{0}.json 现在指向 {1}，而证据测的是 {2}——被测对象换了，旧结论不适用" -f $Target, $profApp, $sutPath)
+    }
+  } catch { }
+}
+
 $sha = "$($ev.sha)".Trim()
 if (-not $sha) { Fail "orphan" "证据里没有 sha，无法判断它验的是哪一版代码" }
 & git -C $root cat-file -e "$sha^{commit}" 2>$null
@@ -72,6 +101,13 @@ $watch = @(
   "targets/",
   "docs/plans/"
 )
+# 祖先检查要显式做：`git diff sha..HEAD` 在任何两棵树之间都能算，所以一个"另一条分支上
+# 内容恰好一样"的提交也能骗过 diff——它证明的是"内容相同"，不是"这就是那条历史"。
+& git -C $root merge-base --is-ancestor $sha HEAD 2>$null
+if ($LASTEXITCODE -ne 0) {
+  Fail "orphan" ("证据的提交 {0} 不是当前 HEAD 的祖先（换过分支？rebase 过？cherry-pick 过？）——它验的那条线和现在这条不是一条" -f $sha.Substring(0,7))
+}
+
 $changed = @(& git -C $root diff --name-only "$sha..HEAD" 2>$null | Where-Object { $_ })
 $hit = @($changed | Where-Object { $f = $_; @($watch | Where-Object { $f.StartsWith($_) }).Count -gt 0 })
 if ($hit.Count -gt 0) {
@@ -87,5 +123,5 @@ $ageMin = [int]((Get-Date) - [datetime]$ev.ts).TotalMinutes
 if ($ageMin -lt -5) { Fail "future" ("证据时间戳在未来（{0} 分钟后），时钟不对或证据是编的" -f (-$ageMin)) }
 if ($ageMin -gt 43200) { Fail "aged" ("证据已有 {0} 天，代码虽未变，被测环境可能已经变了" -f [int]($ageMin / 1440)) }
 
-Write-Output ("EVIDENCE_OK target={0} sha={1} passed={2}/{3} age={4}m partial=false" -f $Target, $sha.Substring(0,7), $ev.passed, $ev.points, $ageMin)
+Write-Output ("EVIDENCE_OK target={0} sha={1} passed={2}/{3} age={4}m partial=false sut={5}" -f $Target, $sha.Substring(0,7), $ev.passed, $ev.points, $ageMin, $evHash.Substring(0,8))
 exit 0

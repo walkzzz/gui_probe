@@ -71,6 +71,20 @@ if ($appArg.StartsWith("path:") -and -not (Test-Path -LiteralPath $appPath)) {
   exit 3
 }
 
+# 被测对象的指纹。evidence 里的 sha 说的是"探针仓库是哪版"，但真正决定这 N 条断言
+# 成不成立的是那个 exe。它被换掉、被升级、被换成另一份构建，证据不会知道——
+# 于是一份完好的绿灯会继续给一个从没测过的程序背书。测谁就要写清是谁。
+$sut = $null
+if ($appArg.StartsWith("path:") -and (Test-Path -LiteralPath $appPath)) {
+  $fi = Get-Item -LiteralPath $appPath
+  $sut = [ordered]@{
+    path   = $fi.FullName
+    size   = $fi.Length
+    mtime  = $fi.LastWriteTime.ToString("o")
+    sha256 = (Get-FileHash -LiteralPath $fi.FullName -Algorithm SHA256).Hash.ToLower()
+  }
+}
+
 $env:PYTHONPATH = "$root\integrations"
 $pagesDir = "$root\draft\integrations\$Target\pages"
 $planMd = "$root\docs\plans\$Target-pages.md"
@@ -277,11 +291,13 @@ try {
     skip_capture = [bool]$SkipCapture
     dirty        = $dirty
     dirty_files  = @($dirtyFiles | Select-Object -First 10)
+    sut          = $sut
   }
   (($evidence | ConvertTo-Json) + "`n") | Set-Content -LiteralPath "$reportDir\$Target-product.evidence.json" -Encoding utf8
   $script:evidenceWritten = $true
   $shortSha = if ($sha.Length -ge 7) { $sha.Substring(0, 7) } else { $sha }
-  Write-Output ("  EVIDENCE target={0} sha={1} passed={2}/{3} partial={4} dirty={5}" -f $Target, $shortSha, $passed, $points, $partial.ToString().ToLower(), $dirty.ToString().ToLower())
+  $sutTag = if ($sut) { $sut.sha256.Substring(0, 8) } else { "none" }
+  Write-Output ("  EVIDENCE target={0} sha={1} passed={2}/{3} partial={4} dirty={5} sut={6}" -f $Target, $shortSha, $passed, $points, $partial.ToString().ToLower(), $dirty.ToString().ToLower(), $sutTag)
 
   Write-Output ("PRODUCT_PASS target={0} passed={1} pages={2} points={3} leftover=0" -f $Target, $passed, $pages, $points)
   exit 0

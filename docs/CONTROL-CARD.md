@@ -18,8 +18,10 @@
 |---|---|---|---|---|---|
 | T1 | 技术 | 版本一致性：`moon.mod` = 所有引用 = `cli.exe` 自报 | `sync-version.ps1 -Check` → 任一处不一致 | 门禁 `version` 红，不许打 tag | loop |
 | T2 | 技术 | 通过率 p：声明的用例全过，且是**全量** | `evidence.json` → `failed>0` 或 `passed != points` | `EVIDENCE_FAIL reason=failed/coverage` → 门禁 `evidence` 红 | loop |
-| T3 | 技术 | 证据新鲜：这盏绿灯验的就是这一版代码 | `evidence.sha` 与 `git diff --name-only sha..HEAD` 命中产品路径 | `EVIDENCE_FAIL reason=stale`，先重跑产品层 | loop |
+| T3 | 技术 | 证据新鲜：这盏绿灯验的就是这一版代码 | `evidence.sha` 与 `git diff --name-only sha..HEAD` 命中产品路径（收窄到四个改变行为的 tools 文件） | `EVIDENCE_FAIL reason=stale`，先重跑产品层 | loop |
 | T4 | 技术 | 选层：改哪就跑哪，且不漏层 | git diff vs 规则表 → 未命中就全量 | 输出 `PLAN` / `PLAN_EST`，`-Run` 分段执行 | dashboard |
+| T5 | 技术 | 被测对象未更换：证据记的 exe 指纹 = 现在这个 exe | `evidence.sut.sha256` vs 当前 `Get-FileHash`；`evidence.sut.path` vs `targets/<n>.json` | `EVIDENCE_FAIL reason=sut_changed` → 门禁红，旧结论不适用 | loop |
+| T6 | 技术 | 证据对应确定的提交：`dirty=false` 且 sha 是 HEAD 的祖先 | `evidence.dirty` / `evidence.sha` + `merge-base --is-ancestor` | `EVIDENCE_FAIL reason=dirty/orphan` → 门禁红，先提交再跑 | loop |
 | R1 | 可靠性 | 实例残留：收尾后进程 0（含 WebView2 子进程） | `evidence.leftover` → >0 | `EVIDENCE_FAIL reason=leftover` → 门禁红 | loop |
 | R2 | 可靠性 | 并发互斥：同一时刻只有一条流水线在动被测程序 | `draft/.run.lock` → 锁在且 pid 活着 | `exit 2 runner-busy`，stale 锁自动接管 | dashboard |
 | R3 | 可靠性 | 不可逆动作护栏：清空前先留一份能恢复的旧资产 | `pages.bak` 是否存在 → 采集失败 | 保留 `.bak` + 打印恢复命令，只有采全才删 | dashboard |
