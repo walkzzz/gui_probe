@@ -79,3 +79,90 @@ def test_junit_parse_reads_failure_message(tmp_path):
     rows = parse_junit(xml)
     assert [(r["layer"], r["status"]) for r in rows] == [("contract", "pass"), ("product", "fail")]
     assert rows[1]["message"] == "定位不到唯一控件"
+
+
+def test_failure_bucket_names_who_must_act():
+    """f 的归因桶：名字必须指向"该动哪层"。
+
+    f 只报"20% 不稳"时，读的人还得自己翻日志才知道改哪儿。桶名如果说不出谁该动，
+    分解就只是把一个问题拆成几个问题。
+    """
+    from tools.quality import (BUCKET_ASSERT, BUCKET_CLICK_MISS, BUCKET_INSTANCE,
+                               BUCKET_NO_FRONT, BUCKET_NO_LAYER, BUCKET_NOT_CLOSED,
+                               BUCKET_PAGE, BUCKET_TREE, failure_bucket)
+
+    # 树塌：DOM 层整个没出来，连标签页都定位不到
+    assert failure_bucket(
+        "gpkit.gp.ProbeError: click_at 定位不到唯一控件 auto=rbtab-home name= class=: "
+        "TAP verdict=ERR 定位不到唯一节点") == BUCKET_TREE
+    assert failure_bucket(
+        "AssertionError: ('无障碍树里没有 rb-body（UIA 已塌回壳体）', 'cur', 169)") == BUCKET_TREE
+
+    # 窗口不在前台：front=False（第 7 位）
+    assert failure_bucket(
+        "AssertionError: ('捕捉栅格设置', 155, '开始', '开始', "
+        "[(0, 10, 0, 1, 155, True, False, 1), (1, 0, 0, 1, 155, True, True, 0)])") == BUCKET_NO_FRONT
+
+    # 点到了、树变了、签名没变 → 判据或 SUT
+    assert failure_bucket(
+        "AssertionError: ('捕捉栅格设置', 155, '开始', '开始', "
+        "[(0, 10, 0, 1, 155, True, True, 0), (1, 0, 0, 1, 155, True, True, 0)])") == BUCKET_NO_LAYER
+
+    # 点下去树里一动不动 → 定位
+    assert failure_bucket(
+        "AssertionError: ('绘制', 155, '开始', '开始', "
+        "[(0, 0, 0, 0, 155, True, True, 0), (1, 0, 0, 0, 155, True, True, 0)])") == BUCKET_CLICK_MISS
+
+    assert failure_bucket("AssertionError: ('面板没有收回去', '应用菜单', 155, 160)") == BUCKET_NOT_CLOSED
+    assert failure_bucket("AssertionError: ('切页失败', 'rbtab-view', '视图', '开始')") == BUCKET_PAGE
+    assert failure_bucket("AssertionError: cad 实例没有收尾") == BUCKET_INSTANCE
+    # 剩下的普通断言失败默认算产品：把它归成"工具问题"是最坏的假绿
+    assert failure_bucket("AssertionError: ('插入', ['圆弧'])") == BUCKET_ASSERT
+
+
+def test_old_tries_tuple_without_front_still_buckets():
+    """0.1.39 之前的账本只有 6 位元组，没有 front/blind——不能因此全判 unknown。"""
+    from tools.quality import BUCKET_NO_LAYER, failure_bucket
+    assert failure_bucket(
+        "AssertionError: ('阵列 options', 155, '开始', '开始', [(0, 10, 0, 1, 155, True)])"
+    ) == BUCKET_NO_LAYER
+
+
+def test_tries_bucket_survives_pytest_truncation():
+    """形态名由断言自己算好写进消息（`why=`），pytest 截断元组也读得到。
+
+    0.1.40 实测：8 位元组被截成 `[(0, 0, 0, 1, 155, True, ...)]`，正则一个都匹配不上，
+    明明"树动了、弹层没开"却只能记成 assert_other（= 产品的锅）。
+    """
+    from gpkit.page import tries_bucket
+    from tools.quality import (BUCKET_CLICK_MISS, BUCKET_NO_FRONT, BUCKET_NO_LAYER,
+                               BUCKET_UNKNOWN, failure_bucket)
+
+    assert tries_bucket([(0, 0, 0, 1, 155, True, True, 0),
+                         (1, 0, 0, 0, 155, True, True, 0)]) == BUCKET_NO_LAYER
+    assert tries_bucket([(0, 0, 0, 0, 155, True, True, 0)]) == BUCKET_CLICK_MISS
+    assert tries_bucket([(0, 10, 0, 1, 155, True, False, 1)]) == BUCKET_NO_FRONT
+    assert tries_bucket([]) == BUCKET_UNKNOWN
+    assert failure_bucket(
+        "AssertionError: ('阵列 options', 'why=click_no_layer', 155, '开始', '开始', "
+        "[(0, 0, 0, 1, 155, True, ...), (1, 0, 0, 0, 155, True, ...)])") == BUCKET_NO_LAYER
+
+
+def test_flaky_stats_uses_the_latest_failure_shape(tmp_path):
+    """归因取"这段里最近一次失败"的形态：第一次挂的原因可能已经修了。"""
+    from tools.quality import BUCKET_CLICK_MISS, flaky_stats
+
+    hist = tmp_path / "runs.jsonl"
+
+    def case(status, msg=""):
+        return [{"suite": "s", "layer": "product", "classname": "c", "name": "x",
+                 "time": 1.0, "status": status, "message": msg}]
+
+    flaky_stats(case("fail", "定位不到唯一控件"), hist, "t1", 5, "E")
+    flaky_stats(case("pass"), hist, "t2", 5, "E")
+    flaky_stats(case("fail", "AssertionError: ('a', 1, 'b', 'b', "
+                               "[(0, 0, 0, 0, 155, True, True, 0)])"), hist, "t3", 5, "E")
+    fl = flaky_stats(case("pass"), hist, "t4", 5, "E")
+    assert fl["flaky"] == ["c::x"]
+    assert fl["bucket_of"]["c::x"] == BUCKET_CLICK_MISS
+    assert fl["buckets"] == {BUCKET_CLICK_MISS: 1}

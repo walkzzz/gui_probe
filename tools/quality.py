@@ -109,6 +109,84 @@ KIND_PRODUCT = "product"
 KIND_INFRA = "test-infra"
 KIND_UNKNOWN = "unclassified"
 
+# ---- f 的归因：失败形态分桶 ----
+# f 只说"有不稳定"，不说"该改哪一层"。同样是 20%，可能是采集层的树塌了、可能是别的
+# 窗口抢了前台、可能是坐标点歪了，也可能是产品真的没反应——四种处置完全不同，
+# 但它们在账本里都只是一个 "fail"。所以落账时就要带上形态，让 f 能按桶分解。
+# 桶的名字一律指向"谁该动"，不指向"什么感觉"。
+BUCKET_TREE = "tree_collapsed"        # UIA 树塌回壳体：节点还在，DOM 层没了
+BUCKET_NO_FRONT = "no_front"          # 点击那一刻窗口不在前台
+BUCKET_CLICK_MISS = "click_miss"      # 点下去树里毫无变化（坐标/定位）
+BUCKET_NO_LAYER = "click_no_layer"    # 树变了但结构签名没变（弹层没开，或判据太松）
+BUCKET_NOT_CLOSED = "not_closed"      # 浮层没收回去
+BUCKET_PAGE = "page_missing"          # 切页没落到目标页
+BUCKET_INSTANCE = "instance_left"     # 实例没关干净
+BUCKET_TIMEOUT = "timeout"            # 超时/负载
+BUCKET_ASSERT = "assert_other"        # 普通断言失败：最可能是产品
+BUCKET_UNKNOWN = "unknown"            # 未归因
+
+BUCKET_OWNER = {
+    BUCKET_TREE: "采集层：先抬前台再等树，等不到判红",
+    BUCKET_NO_FRONT: "环境：有别的窗口在抢前台",
+    BUCKET_CLICK_MISS: "定位：快照坐标与点击时刻不一致",
+    BUCKET_NO_LAYER: "SUT 或判据：树变了但结构没变，先看判据是不是太松",
+    BUCKET_NOT_CLOSED: "收尾：ESC 收不回浮层",
+    BUCKET_PAGE: "导航：切页没落到目标页",
+    BUCKET_INSTANCE: "fixture：实例没关干净",
+    BUCKET_TIMEOUT: "等待：超时阈值或机器负载",
+    BUCKET_ASSERT: "产品：稳定复现的断言失败",
+    BUCKET_UNKNOWN: "未归因：失败信息里没有可识别的形态",
+}
+
+# `test_sub_panel_opens` 的失败元组：(i, added, removed, changed, nodes, same_sig, front, blind)
+# front/blind 是 0.1.39 才加的，老账本里只有前 6 位，所以后两位可选。
+_TRIES_RE = re.compile(r"\((\d+), (\d+), (\d+), (\d+), (\d+), (True|False)"
+                       r"(?:, (True|False), (\d+))?\)")
+
+
+def failure_bucket(message: str) -> str:
+    """把一条失败的 `message` 归到一个桶。
+
+    判据顺序有讲究：**能指向基础设施的先判**。把真缺陷误判成"工具问题"是最坏的假绿，
+    但反过来把"树塌了"记成产品缺陷，会让台账长出一堆查不到源头的项，最后没人看台账。
+    两种错都不是免费的，所以顺序只按"这条信息能确定什么"排，不按"想让谁背锅"排。
+    """
+    m = message or ""
+    # 断言自己报上来的形态优先：pytest 会把过长的消息用 "..." 截断，事后解析原始元组
+    # 一旦被截就全失效（0.1.40 实测过：明明"树动了、弹层没开"，却只能记成 assert_other）。
+    mw = re.search(r"why=([a-z_]+)", m)
+    if mw and mw.group(1) in BUCKET_OWNER:
+        return mw.group(1)
+    if "UIA 已塌回壳体" in m or "无障碍树里没有" in m:
+        return BUCKET_TREE
+    # 连标签页（rbtab-*）都定位不到，说明 DOM 层整个没出来，不是"这个控件不存在"
+    if "定位不到唯一" in m:
+        return BUCKET_TREE
+    if "实例没有收尾" in m:
+        return BUCKET_INSTANCE
+    if "面板没有收回去" in m:
+        return BUCKET_NOT_CLOSED
+    if "切页失败" in m:
+        return BUCKET_PAGE
+    if "超时" in m or "Timeout" in m or "timed out" in m:
+        return BUCKET_TIMEOUT
+    # 消息被 pytest 截断（"..."），而断言没自带形态名：剩下的半截证据不足以判产品。
+    # 说"我不知道"比说"是产品的锅"好——0.1.40 那次 `阵列 options` 就是被这么冤枉的：
+    # 真实形态是 click_no_layer（树动了、弹层没开），不是产品缺陷。
+    if "..." in m:
+        return BUCKET_UNKNOWN
+    tries = _TRIES_RE.findall(m)
+    if tries:
+        if any(t[6] == "False" for t in tries):
+            return BUCKET_NO_FRONT
+        moved = [t for t in tries if int(t[1]) + int(t[2]) + int(t[3]) >= 1]
+        if moved and all(t[5] == "True" for t in moved):
+            return BUCKET_NO_LAYER
+        return BUCKET_CLICK_MISS
+    if "AssertionError" in m:
+        return BUCKET_ASSERT
+    return BUCKET_UNKNOWN
+
 # 不稳定率告警线：f 到这个水平，本轮通过率就不能当趋势基点了。
 # 10% 不是推导出来的数——本项目历史上 f 一直是 0，取一个"明显异常但不会天天响"的保守值。
 FLAKY_ALARM_PCT = 10.0
@@ -291,7 +369,8 @@ def _parse_ts(s: str) -> float | None:
 
 
 def sensor_trust(flaky_rate: float, partial, unopened: int, leftover: int,
-                 f_ready: bool = True, f_runs: int = 0, f_need: int = 3) -> tuple[bool, list[str]]:
+                 f_ready: bool = True, f_runs: int = 0, f_need: int = 3,
+                 f_top: str = "") -> tuple[bool, list[str]]:
     """这一轮的 p 值不值得信。
 
     p 是"观察到的结果"，但传感器自己也可能失真：
@@ -308,7 +387,8 @@ def sensor_trust(flaky_rate: float, partial, unopened: int, leftover: int,
     if not f_ready:
         why.append(f"f 样本不足（同一干预段内只有 {f_runs}/{f_need} 轮）")
     elif flaky_rate >= FLAKY_ALARM_PCT:
-        why.append(f"f={flaky_rate}%≥{FLAKY_ALARM_PCT:g}%")
+        # 带主因：只说"f=20.7%"的话，读的人还得自己去翻账本才知道该改哪层。
+        why.append(f"f={flaky_rate}%≥{FLAKY_ALARM_PCT:g}%" + (f"（主因 {f_top}）" if f_top else ""))
     if partial:
         why.append("partial=页面未采全")
     if unopened:
@@ -329,8 +409,9 @@ def gate_epoch(root: Path) -> str:
     修法不是把窗口缩短（那是调参数让它变好看），而是标记干预点：只拿"同一段判据"下
     的轮次算 f。判据一改，段就换了，f 从头开始数；但缺陷本身没修的话，新段里照样会挂。
     """
-    paths = ["integrations/products", "integrations/gpkit",
-             "tools/testpoints.py", "scripts/test-product.ps1"]
+    paths = ["integrations/products", "integrations/gpkit", "tools/testpoints.py",
+             "tools/pages.py", "tools/shot.py", "tools/tap.py",
+             "scripts/test-product.ps1"]
     try:
         out = subprocess.run(["git", "-C", str(root), "log", "-1", "--format=%H", "--", *paths],
                              capture_output=True, text=True, timeout=20)
@@ -365,8 +446,14 @@ def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5,
                     hist.append(json.loads(ln))
                 except json.JSONDecodeError:
                     pass
-    cur = {f"{c['classname']}::{c['name']}": c["status"] for c in cases}
-    hist.append({"ts": now, "results": cur, "epoch": epoch})
+    cur: dict[str, str] = {}
+    cur_bucket: dict[str, str] = {}
+    for c in cases:
+        tid = f"{c['classname']}::{c['name']}"
+        cur[tid] = c["status"]
+        if c["status"] == "fail":
+            cur_bucket[tid] = failure_bucket(c.get("message") or "")
+    hist.append({"ts": now, "results": cur, "buckets": cur_bucket, "epoch": epoch})
 
     # 只取同一段：从尾部往前，遇到不同 epoch 就停。
     # epoch 为空（不在 git 仓库里、或取不到）时退化成旧行为：整段都算，但标记 ready 需满足轮数。
@@ -396,9 +483,29 @@ def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5,
         seen.discard("skip")
         if "pass" in seen and "fail" in seen:
             flaky.append(tid)
+
+    # 归因：每条 flaky 用例取它**这段里最后一次**失败时的形态。
+    # 取最后一次而不是第一次：第一次挂的原因可能已经被修掉了，最近一次才是现在要处理的。
+    bucket_of: dict[str, str] = {}
+    by_bucket: dict[str, int] = {}
+    for tid in flaky:
+        b = ""
+        for h in reversed(seg):
+            res = h.get("results") or {}
+            if res.get(tid) == "fail":
+                b = (h.get("buckets") or {}).get(tid, "")
+                break
+        b = b or BUCKET_UNKNOWN
+        bucket_of[tid] = b
+        by_bucket[b] = by_bucket.get(b, 0) + 1
+
     return {"runs": len(seg), "cases": len(ids), "flaky": flaky,
             "rate": round(len(flaky) / len(ids) * 100, 1) if ids else 0.0,
-            "ready": len(seg) >= MIN_RUNS_FOR_F, "epoch": epoch}
+            "ready": len(seg) >= MIN_RUNS_FOR_F, "epoch": epoch,
+            "buckets": by_bucket, "bucket_of": bucket_of,
+            # 早于"形态归因"的账本记录里没有 buckets —— 那些轮次的失败只能说 unknown。
+            # 这不是猜不出来，是当时没存。滚动窗口淘汰它们之后归因才完整。
+            "legacy_runs": sum(1 for h in seg if "buckets" not in h)}
 
 
 def mttr_days(ledger: dict) -> float | None:
@@ -506,13 +613,15 @@ def main() -> int:
         "pass_rate": round(passed / total * 100, 1) if total else 0.0,
         "flaky_rate": fl["rate"], "flaky_cases": fl["flaky"], "flaky_runs": fl["runs"],
         "flaky_ready": fl["ready"], "flaky_epoch": (fl["epoch"] or "")[:7],
+        "flaky_buckets": fl["buckets"], "flaky_bucket_of": fl["bucket_of"],
         "mttr_days": tau,
     }
 
     # 传感可信度：先判这一轮的 p 能不能用，再谈它涨了还是跌了。
+    top_bucket = max(fl["buckets"].items(), key=lambda kv: kv[1])[0] if fl["buckets"] else ""
     trust, trust_why = sensor_trust(fl["rate"], partial, unopened, a.leftover,
                                     f_ready=fl["ready"], f_runs=fl["runs"],
-                                    f_need=MIN_RUNS_FOR_F)
+                                    f_need=MIN_RUNS_FOR_F, f_top=top_bucket)
     row["sensor_trust"] = trust
     row["sensor_trust_why"] = trust_why
 
@@ -553,6 +662,15 @@ def main() -> int:
           + ("" if fl["ready"] else f"(n={fl['runs']}/{MIN_RUNS_FOR_F})"))
     if fl["epoch"]:
         print(f"STATE 判据段 epoch={fl['epoch'][:7]} 同段轮数={fl['runs']}（跨段不合并算 f）")
+    # 归因：f 是个比例，比例不告诉人该动哪层。按失败形态分开数，才谈得上处置。
+    if fl["ready"] and fl["flaky"]:
+        top = sorted(fl["buckets"].items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        print("STATE f 归因 " + " ".join(f"{k}={v}" for k, v in top)
+              + f" → {BUCKET_OWNER.get(top[0][0], BUCKET_OWNER[BUCKET_UNKNOWN])}")
+        if fl["buckets"].get(BUCKET_UNKNOWN) and fl["legacy_runs"]:
+            print(f"STATE_NOTE {fl['legacy_runs']}/{fl['runs']} 轮记录早于形态归因"
+                  f"（0.1.40 起才存 buckets），这些轮次的失败只能记 unknown；"
+                  f"滚动窗口淘汰它们之后归因才完整")
     print("STATE_MISSING cΔ d e（cΔ 无行级覆盖映射；d 无统一代码量口径；e 无线上缺陷信号）")
     if trust:
         print("SENSOR trust=true")
@@ -561,8 +679,10 @@ def main() -> int:
         print("  本轮 p 只能看「是否全绿」，不能当趋势基点、也不能用来证明改进"
               "（噪声大或覆盖有洞时，p 的涨跌解释不了原因）")
     if fl["flaky"]:
+        detail = "、".join(f"{t.partition('::')[2] or t}[{fl['bucket_of'].get(t, '?')}]"
+                          for t in fl["flaky"][:4])
         print(f"QUALITY_NOTE 不稳定用例 {len(fl['flaky'])} 条（近 {fl['runs']} 轮里既过又挂）："
-              + "、".join(fl["flaky"][:4]) + ("…" if len(fl["flaky"]) > 4 else ""))
+              + detail + ("…" if len(fl["flaky"]) > 4 else ""))
 
     # 只看"该拦"的两种：契约层不该慢，产品层不该倒挂
     slow_contract = stat["contract"]["t"]

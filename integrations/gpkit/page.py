@@ -42,6 +42,31 @@ def signature(text: str) -> str:
     return hashlib.sha1(json.dumps(keys, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
 
 
+def tries_bucket(tries) -> str:
+    """把一次"点击重试记录"归成一个形态名，名字与 tools/quality.py 的 BUCKET_* 一致。
+
+    格式：`(i, added, removed, changed, nodes, same_sig[, front[, blind]])`。
+
+    为什么要在这里算、而不是事后从 junit 的失败消息里再解析一遍：**pytest 会把过长的
+    断言消息用 `...` 截断**。0.1.40 实测，一条 8 位元组的失败被截成
+    `[(0, 0, 0, 1, 155, True, ...), (1, 0, 0, 0, 155, True, ...)]`，正则一个都匹配不上，
+    于是明明知道"点到了、树动了、弹层没开"，却只能记成 `assert_other`（=产品的锅）。
+
+    让断言自己说出形态，截断就截不到它。真相只有一份：这里算，那边读。
+    """
+    rows = [t for t in (tries or []) if t]
+    if not rows:
+        return "unknown"
+    if any(len(t) > 6 and t[6] is False for t in rows):
+        return "no_front"
+    moved = [t for t in rows if (t[1] or 0) + (t[2] or 0) + (t[3] or 0) >= 1]
+    if not moved:
+        return "click_miss"
+    if all(t[5] for t in moved):
+        return "click_no_layer"
+    return "unknown"
+
+
 def delta_signature(parent_text: str, child_text: str) -> str:
     """子页相对父页**新增**那部分的结构签名；没有新增返回空串。
 

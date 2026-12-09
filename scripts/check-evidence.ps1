@@ -42,6 +42,14 @@ if ([int]$ev.passed -ne [int]$ev.points) { Fail "coverage" ("passed={0} points={
 if ($ev.partial) { Fail "partial" "页面未采全，产品层的绿灯只覆盖了一部分页面" }
 if ([int]$ev.leftover -ne 0) { Fail "leftover" ("收尾残留 {0} 个实例：这一轮的基线已经被污染，下一轮的数字不可比" -f $ev.leftover) }
 
+# 工作区脏的时候跑出来的绿灯，验的是"HEAD + 没进版本库的改动"。
+# 提交之后谁也复现不出来，而证据上只写着一个干净 sha —— 这是最像证据的假证据。
+# 所以要求"先提交、再跑、再发版"：证据必须对应一个确定的代码版本。
+if ($ev.dirty) {
+  $files = (@($ev.dirty_files) | Select-Object -First 5) -join ", "
+  Fail "dirty" ("证据是在有未提交改动的工作区里跑出来的（{0}）——它对应的是'HEAD + 没入库的改动'，提交后无法复现。先提交，再跑：pwsh -NoProfile -File scripts\test-product.ps1 -Target {1} -MaxSub 0" -f $files, $Target)
+}
+
 $sha = "$($ev.sha)".Trim()
 if (-not $sha) { Fail "orphan" "证据里没有 sha，无法判断它验的是哪一版代码" }
 & git -C $root cat-file -e "$sha^{commit}" 2>$null
@@ -49,7 +57,21 @@ if ($LASTEXITCODE -ne 0) { Fail "orphan" ("证据里的 {0} 在本仓库里不�
 
 # 只认"会改变产品层结论"的路径。改 CHANGELOG、改文档、改看板都不该逼人重跑 15 分钟，
 # 否则这条门禁会因为太贵而被 -SkipEvidence 绕过去——那才是真正的失败模式。
-$watch = @("integrations/", "tools/", "targets/", "docs/plans/")
+#
+# 0.1.40 把 `tools/` 整个目录收窄成具体文件：`tools/quality.py` 只算账、不改被测行为，
+# 改它就让证据过期等于"改了报告格式就要重做实验"。判定口径要和 `tools/quality.py`
+# 里的 `gate_epoch()` 保持同一份清单——两处不一致时，会出现"epoch 换段了但证据没 stale"
+# （或反过来）这种谁都不信的组合。
+$watch = @(
+  "integrations/products/",
+  "integrations/gpkit/",
+  "tools/testpoints.py",
+  "tools/pages.py",
+  "tools/shot.py",
+  "tools/tap.py",
+  "targets/",
+  "docs/plans/"
+)
 $changed = @(& git -C $root diff --name-only "$sha..HEAD" 2>$null | Where-Object { $_ })
 $hit = @($changed | Where-Object { $f = $_; @($watch | Where-Object { $f.StartsWith($_) }).Count -gt 0 })
 if ($hit.Count -gt 0) {

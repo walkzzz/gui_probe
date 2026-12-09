@@ -252,6 +252,11 @@ try {
   # "这份绿灯验的是哪一版代码、是不是全量"。这三个问题分别由 sha / points / partial 回答。
   # 没有这份文件，产品层就只是打印在终端里的字——发版闸门一个字都看不到它。
   $sha = "$(& git -C $root rev-parse HEAD 2>$null)".Trim()
+  # sha 只说明"当时 HEAD 是谁"，不说明"跑的是不是这份代码"。
+  # 工作区有未提交改动时，这份绿灯验的是"HEAD + 一堆没进版本库的改动"——
+  # 提交之后谁也复现不出来，而证据上只写着一个干净 sha。所以必须把脏没脏一起记下来。
+  $dirtyFiles = @(& git -C $root status --porcelain 2>$null | Where-Object { $_ } | ForEach-Object { $_.Substring(3).Trim() })
+  $dirty = $dirtyFiles.Count -gt 0
   $partial = $false
   $idxPath = "$pagesDir\index.json"
   if (Test-Path -LiteralPath $idxPath) {
@@ -270,11 +275,13 @@ try {
     partial      = $partial
     leftover     = 0
     skip_capture = [bool]$SkipCapture
+    dirty        = $dirty
+    dirty_files  = @($dirtyFiles | Select-Object -First 10)
   }
   (($evidence | ConvertTo-Json) + "`n") | Set-Content -LiteralPath "$reportDir\$Target-product.evidence.json" -Encoding utf8
   $script:evidenceWritten = $true
   $shortSha = if ($sha.Length -ge 7) { $sha.Substring(0, 7) } else { $sha }
-  Write-Output ("  EVIDENCE target={0} sha={1} passed={2}/{3} partial={4}" -f $Target, $shortSha, $passed, $points, $partial.ToString().ToLower())
+  Write-Output ("  EVIDENCE target={0} sha={1} passed={2}/{3} partial={4} dirty={5}" -f $Target, $shortSha, $passed, $points, $partial.ToString().ToLower(), $dirty.ToString().ToLower())
 
   Write-Output ("PRODUCT_PASS target={0} passed={1} pages={2} points={3} leftover=0" -f $Target, $passed, $pages, $points)
   exit 0

@@ -13,7 +13,7 @@ ROOT = next(p for p in Path(__file__).resolve().parents if (p / "integrations" /
 sys.path.insert(0, str(ROOT / "integrations"))
 
 from gpkit.gp import Probe, ProbeError  # noqa: E402
-from gpkit.page import body_of, signature  # noqa: E402
+from gpkit.page import body_of, signature, tries_bucket  # noqa: E402
 
 APP = r"path:C:\Users\Administrator\AppData\Local\CAD\cad.exe"
 IDENTITY = {"class": "rb-body"}
@@ -394,7 +394,12 @@ def test_sub_panel_opens(probe, sub):
     # 弹层开了又被别的东西盖住、基线本身就不在该在的页上，以及
     # **点的那一刻窗口被别的窗口压在下面**（`front=False`，blind 记重抬了几次）。
     # 只报 "155 → 155" 时这五种看起来一模一样，只能靠猜去改用例。
-    assert opened is not None, (sub["ctl"], before.nodes, before_body, sub.get("body", ""), tries)
+    #
+    # 形态名必须**自己算好写进来**（`why=`）：pytest 会把过长的断言消息用 "..." 截断，
+    # 原始元组一旦被截，事后按正则解析就全失效——0.1.40 实测，明明"树动了、弹层没开"，
+    # 最后只能记成 assert_other（= 产品的锅）。算好的名字短，截也截不掉。
+    assert opened is not None, (sub["ctl"], "why=" + tries_bucket(tries),
+                                before.nodes, before_body, sub.get("body", ""), tries)
     probe.press_escape(2)                    # 收弹层用 ESC：浮层会把箭头节点替换掉，再点不一定收得回
 
 

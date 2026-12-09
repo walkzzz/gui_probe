@@ -10,7 +10,7 @@
 pwsh -NoProfile -File scripts\preflight.ps1     # 环境体检，先看有没有 FAIL
 pwsh -NoProfile -File scripts\moon-build.ps1    # 构建 cli + 放置 uia_bridge.dll
 pwsh -NoProfile -File scripts\p0-accept.ps1     # 最小真机验收（记事本）
-pwsh -NoProfile -File scripts\release-ready.ps1 # 十项门禁
+pwsh -NoProfile -File scripts\release-ready.ps1 # 十二项门禁
 ```
 
 `preflight` 的 WARN 要读，它对应的正是踩过的坑：PATH 缺 System32（cmd 消失）、
@@ -98,12 +98,20 @@ f ≥ 10%、采集 `partial=true`、有 `unopened`、有残留实例，四条中
 ```
 # 1. moon.mod 里的版本号 + CHANGELOG 加一段
 pwsh -NoProfile -File scripts\sync-version.ps1
-pwsh -NoProfile -File scripts\release-ready.ps1          # 必须 RELEASE_READY: YES
-git add -A; git commit; git tag -a v0.1.x -m "…"; git push origin master --tags
+# 2. 先提交（不 tag）：产品层证据必须对应一个确定的提交
+git add -A; git commit -F draft\_commit_msg.txt
+# 3. 再跑产品层——工作区此时是干净的，证据里的 dirty=false
+pwsh -NoProfile -File scripts\test-product.ps1 -Target cad -MaxSub 0
+# 4. 门禁必须 RELEASE_READY: YES
+pwsh -NoProfile -File scripts\release-ready.ps1
+# 5. 打标签推送
+git tag -a v0.1.x -m "…"; git push origin master --tags
 pwsh -NoProfile -File scripts\moon-build.ps1             # 重建二进制，version 要跟着变
 ```
 
-推完约 100 秒回读 `https://walkzzz.github.io/gui_probe/` 的版本号，确认页面跟上了。
+**顺序不能倒。** 2 和 3 调过来，证据里就只会留下一个干净的 sha，而它验的是"那个 sha + 没提交的改动"——提交之后谁也复现不出来。`check-evidence.ps1` 现在会直接判 `EVIDENCE_FAIL reason=dirty` 拦下来。
+
+万一 3 跑红：修完要重新 commit，再跑 3、4。
 `ci.yml` / `site.yml` / `pages.yml` 会在 master 上跑；桌面相关的段在 CI 上跳过
 （托管 runner 没有交互式桌面），由本机负责。
 
