@@ -19,6 +19,7 @@ import fnmatch
 import hashlib
 import json
 import re
+import statistics
 import subprocess
 import sys
 import time
@@ -422,8 +423,82 @@ def gate_epoch(root: Path) -> str:
     return ""
 
 
+DUR_ENV_RATIO = 2.0    # 整轮每例中位数相对基线 ≥ 2 倍 → 环境变慢，不是代码变慢
+DUR_SPIKE_RATIO = 3.0  # 单例相对基线 ≥ 3 倍，而整轮没怎么变 → 单点变慢（代码/用例）
+DUR_BASE_RUNS = 3      # 拿最近几轮"带逐例时长"的记录做基线
+
+
+def dur_stats(case_times: dict[str, float], hist: list[dict]) -> dict:
+    """时长能不能比：先把"整轮变慢（环境）"和"单点变慢（代码）"分开。
+
+    0.1.41 那轮 29 条全过，耗时 1944s，上一版同一条套件 617s。同一份代码、同一台机器，
+    涨了 3.2 倍，`delta_dur=+1327s` 就这么进了趋势——读的人只能猜是代码慢了还是机器慢了。
+
+    这两件事的处置完全相反：环境变慢要等条件、重测；代码变慢要改代码。一个总时长
+    同时装着两者，等于没信息。
+
+    分开的办法是看**分布形状**而不是总量：
+    - 环境变慢是乘性的——每一例都慢差不多的倍数，逐例比值的中位数会明显抬起来；
+    - 代码变慢是局部的——某一例慢几十秒，中位数几乎不动，最大比值独自冒尖。
+
+    所以判据是"逐例相对基线倍数"的中位数与最大值，不是 spread（max/median）：spread 会
+    被用例本身的长短差异带偏，逐例比值把"这例本来就慢"消掉了。
+
+    基线取最近几轮带逐例时长的记录，**不按 epoch 分段**——判据段管的是"断言口径改了没"，
+    机器快慢跟判据无关，跨段合并算环境速度是对的。
+
+    没有基线时返回 verdict="no_base"，比值给 None 而不是 0：0 会被读成"没变慢"。
+    """
+    if not case_times:
+        return {"verdict": "none", "n": 0, "median": None, "max": None,
+                "env_ratio": None, "top_ratio": None, "top_case": "",
+                "base_runs": 0, "legacy_runs": 0}
+
+    vals = list(case_times.values())
+    median = statistics.median(vals)
+    top_id = max(case_times.items(), key=lambda kv: kv[1])[0]
+
+    bases = [h.get("case_times") or {} for h in reversed(hist)]
+    legacy = sum(1 for b in bases if not b) if hist else 0
+    bases = [b for b in bases if b][:DUR_BASE_RUNS]
+
+    base_runs = len(bases)
+    env_ratio = top_ratio = None
+    spike_case = ""
+    if bases:
+        common = [tid for tid in case_times if all(tid in b for b in bases)]
+        if common:
+            # 每一例的基线取几轮的中位数：单轮抖动不该把基线带跑。
+            per_case = {tid: statistics.median([b[tid] for b in bases]) for tid in common}
+            ratios = {tid: (case_times[tid] / per_case[tid]) for tid in common if per_case[tid] > 0}
+            if ratios:
+                env_ratio = round(statistics.median(list(ratios.values())), 2)
+                spike_case = max(ratios.items(), key=lambda kv: kv[1])[0]
+                top_ratio = round(ratios[spike_case], 2)
+
+    if env_ratio is None:
+        verdict = "no_base"
+    elif env_ratio >= DUR_ENV_RATIO:
+        verdict = "env"
+    elif env_ratio <= 1.0 / DUR_ENV_RATIO:
+        # 反向也一样要标：整轮快一倍不是"优化成功"，先分清环境恢复还是真改快了。
+        verdict = "fast"
+    elif top_ratio is not None and top_ratio >= DUR_SPIKE_RATIO:
+        verdict = "spike"
+    else:
+        verdict = "ok"
+
+    return {"verdict": verdict, "n": len(case_times), "median": round(median, 1),
+            "max": round(case_times[top_id], 1), "env_ratio": env_ratio,
+            "top_ratio": top_ratio,
+            # 尖峰指向的用例只在 spike 判决下有意义；ok/env 时留空，免得被误读成"这例有问题"
+            "top_case": spike_case if verdict == "spike" else "",
+            "base_runs": base_runs, "legacy_runs": legacy}
+
+
 def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5,
-                epoch: str = "", persist: bool = True) -> dict:
+                epoch: str = "", persist: bool = True,
+                case_times: dict[str, float] | None = None) -> dict:
     """不稳定用例率 f：同一条用例在最近几轮里既通过又失败。
 
     这是"噪声"度量，不是"缺陷"度量。没有它，一次偶发点击失败会被记成一条新缺陷，
@@ -453,7 +528,11 @@ def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5,
         cur[tid] = c["status"]
         if c["status"] == "fail":
             cur_bucket[tid] = failure_bucket(c.get("message") or "")
-    hist.append({"ts": now, "results": cur, "buckets": cur_bucket, "epoch": epoch})
+    # 时长归因要用"本轮之前"的历史，所以先算再 append。
+    ct = {k: round(v, 1) for k, v in (case_times or {}).items()}
+    dur = dur_stats(ct, hist)
+    hist.append({"ts": now, "results": cur, "buckets": cur_bucket, "epoch": epoch,
+                 "case_times": ct, "dur": dur})
 
     # 只取同一段：从尾部往前，遇到不同 epoch 就停。
     # epoch 为空（不在 git 仓库里、或取不到）时退化成旧行为：整段都算，但标记 ready 需满足轮数。
@@ -505,7 +584,8 @@ def flaky_stats(cases: list[dict], hist_path: Path, now: str, window: int = 5,
             "buckets": by_bucket, "bucket_of": bucket_of,
             # 早于"形态归因"的账本记录里没有 buckets —— 那些轮次的失败只能说 unknown。
             # 这不是猜不出来，是当时没存。滚动窗口淘汰它们之后归因才完整。
-            "legacy_runs": sum(1 for h in seg if "buckets" not in h)}
+            "legacy_runs": sum(1 for h in seg if "buckets" not in h),
+            "dur": dur}
 
 
 def mttr_days(ledger: dict) -> float | None:
@@ -566,8 +646,9 @@ def main() -> int:
     now = time.strftime("%Y-%m-%dT%H:%M:%S")
     # 先算 f 再记缺陷：一条失败到底算产品问题还是测试系统问题，要拿 flaky 当判据。
     epoch = gate_epoch(Path(__file__).resolve().parents[1])
+    case_times = {f"{c['classname']}::{c['name']}": c["time"] for c in cases}
     fl = flaky_stats(cases, Path(a.cases_history), now, a.flaky_window, epoch,
-                     persist=not a.no_append)
+                     persist=not a.no_append, case_times=case_times)
     sev_rules = load_severity_rules(a.target or None)
     ledger = update_defects(cases, Path(a.ledger), now, set(fl["flaky"]), sev_rules)
     open_def = [d for d in ledger["defects"].values() if d["status"] in ("open", "reopened")]
@@ -598,6 +679,7 @@ def main() -> int:
             unopened = len(data.get("unopened") or [])
 
     tau = mttr_days(ledger)
+    durs = fl["dur"]
 
     row = {
         "ts": now, "tests": total, "pass": passed, "fail": failed, "skip": skipped,
@@ -614,6 +696,9 @@ def main() -> int:
         "flaky_rate": fl["rate"], "flaky_cases": fl["flaky"], "flaky_runs": fl["runs"],
         "flaky_ready": fl["ready"], "flaky_epoch": (fl["epoch"] or "")[:7],
         "flaky_buckets": fl["buckets"], "flaky_bucket_of": fl["bucket_of"],
+        "dur_median": durs["median"], "dur_verdict": durs["verdict"],
+        "dur_env_ratio": durs["env_ratio"], "dur_top_ratio": durs["top_ratio"],
+        "dur_top_case": durs["top_case"], "dur_base_runs": durs["base_runs"],
         "mttr_days": tau,
     }
 
@@ -647,8 +732,11 @@ def main() -> int:
            f"defects_new={new_n} defects_open={open_n} reopened={re_n} "
            f"pages={pages} partial={partial} leftover={a.leftover}")
     if prev:
+        # 时长差值必须带条件：整轮变慢（环境）时，+1327s 不是回归，是机器慢。
+        # 不加这个标注，读的人只能自己猜，而人一定会猜成"变慢了"。
+        dur_tag = "（环境漂移，不可比）" if durs["verdict"] == "env" else ""
         msg += (f" delta_pass={passed - prev.get('pass', 0):+d} "
-                f"delta_dur={row['duration_s'] - prev.get('duration_s', 0.0):+.0f}s "
+                f"delta_dur={row['duration_s'] - prev.get('duration_s', 0.0):+.0f}s{dur_tag} "
                 f"delta_rate={row['pass_rate'] - prev.get('pass_rate', 0.0):+.1f}pp")
     print(msg)
 
@@ -672,6 +760,23 @@ def main() -> int:
                   f"（0.1.40 起才存 buckets），这些轮次的失败只能记 unknown；"
                   f"滚动窗口淘汰它们之后归因才完整")
     print("STATE_MISSING cΔ d e（cΔ 无行级覆盖映射；d 无统一代码量口径；e 无线上缺陷信号）")
+    # 时长：一个总量说不了"是谁慢的"。先分开整轮变慢（环境）和单点变慢（代码）。
+    if durs["verdict"] == "no_base":
+        print(f"STATE dur 中位={durs['median']}s 基线=n/a"
+              f"（最近 {durs['legacy_runs']} 轮没有逐例时长，0.1.42 起才存）→ 本轮立基线")
+    elif durs["verdict"] == "env":
+        print(f"STATE dur 中位={durs['median']}s 基线轮数={durs['base_runs']} "
+              f"×{durs['env_ratio']} 整轮变慢（环境）→ 本轮 dur 不进基线，p 的判据不受影响")
+    elif durs["verdict"] == "fast":
+        print(f"STATE dur 中位={durs['median']}s 基线轮数={durs['base_runs']} "
+              f"×{durs['env_ratio']} 整轮变快（环境恢复或真变快，两轮一致才算新基线）")
+    elif durs["verdict"] == "spike":
+        print(f"STATE dur 中位={durs['median']}s 整轮×{durs['env_ratio']} "
+              f"尖峰={_short_id(durs['top_case'])} ×{durs['top_ratio']}"
+              f"（其余用例没变慢，是这一例自己的问题）")
+    elif durs["verdict"] == "ok":
+        print(f"STATE dur 中位={durs['median']}s 基线轮数={durs['base_runs']} "
+              f"×{durs['env_ratio']} 与基线一致")
     if trust:
         print("SENSOR trust=true")
     else:

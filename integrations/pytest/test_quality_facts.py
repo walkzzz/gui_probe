@@ -166,3 +166,65 @@ def test_flaky_stats_uses_the_latest_failure_shape(tmp_path):
     assert fl["flaky"] == ["c::x"]
     assert fl["bucket_of"]["c::x"] == BUCKET_CLICK_MISS
     assert fl["buckets"] == {BUCKET_CLICK_MISS: 1}
+
+def test_dur_stats_separates_env_slowdown_from_code_slowdown():
+    """整轮 ×3 是环境，单例 ×4 是代码——两者的处置相反，不能都叫"变慢了"。
+
+    0.1.41 实测：29 条全过，1944s，上一版 617s。逐例比值中位数 3.6、极差 1.88，
+    每一例都慢差不多的倍数 → 环境。要是只有一例慢 40 秒，中位数几乎不动，那才是代码。
+    """
+    from tools.quality import dur_stats
+
+    base = {f"c::case{i}": 20.0 + i for i in range(10)}
+
+    env = dur_stats({k: round(v * 3.6, 1) for k, v in base.items()},
+                    [{"case_times": base}])
+    assert env["verdict"] == "env"
+    assert 3.5 <= env["env_ratio"] <= 3.7
+    assert env["top_case"] == ""            # 整轮慢时不指认任何一例
+
+    spike_ct = dict(base)
+    spike_ct["c::case3"] = 400.0
+    spike = dur_stats(spike_ct, [{"case_times": base}])
+    assert spike["verdict"] == "spike"
+    assert spike["top_case"] == "c::case3"
+    assert spike["top_ratio"] >= 3.0
+
+
+def test_dur_stats_without_baseline_says_no_base_not_ok():
+    """没有基线要给 no_base，不能给 0 或 ok——"没比过"不等于"没变慢"。"""
+    from tools.quality import dur_stats
+
+    d = dur_stats({"c::a": 40.0}, [{"results": {}}, {"results": {}}])
+    assert d["verdict"] == "no_base"
+    assert d["env_ratio"] is None and d["top_ratio"] is None
+    assert d["legacy_runs"] == 2
+    assert dur_stats({}, [])["verdict"] == "none"
+
+
+def test_dur_stats_uses_median_of_case_ratios_not_total():
+    """用例数变了也不能靠总量比：多一条快用例会把总时长压低，看着像"变快了"。"""
+    from tools.quality import dur_stats
+
+    base = {"c::slow": 100.0, "c::fast": 4.0}
+    cur = {"c::slow": 100.0, "c::fast": 4.0,
+           "c::new1": 1.0, "c::new2": 1.0, "c::new3": 1.0}   # 总量几乎不变
+    d = dur_stats(cur, [{"case_times": base}])
+    assert d["verdict"] == "ok"
+    assert d["env_ratio"] == 1.0            # 只算两边都有的用例
+
+
+def test_case_runs_ledger_records_case_times(tmp_path):
+    """逐例时长必须落账，否则下一轮没有基线，dur 永远停在 no_base。"""
+    from tools.quality import flaky_stats
+
+    hist = tmp_path / "runs.jsonl"
+    cases = [{"suite": "s", "layer": "product", "classname": "c", "name": "x",
+              "time": 12.34, "status": "pass", "message": ""}]
+    fl = flaky_stats(cases, hist, "t1", 5, "E", case_times={"c::x": 12.34})
+    assert fl["dur"]["verdict"] == "no_base"
+    line = hist.read_text(encoding="utf-8").strip().splitlines()[-1]
+    import json as _json
+    row = _json.loads(line)
+    assert row["case_times"] == {"c::x": 12.3}
+    assert row["dur"]["median"] == 12.3

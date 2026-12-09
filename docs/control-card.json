@@ -140,6 +140,19 @@
       "status": "loop"
     },
     {
+      "id": "T7",
+      "layer": "技术闭环",
+      "name": "时长可比性：整轮变慢（环境）与单点变慢（代码）分开",
+      "goal": "时长涨跌要么能归到环境、要么能指到具体一例，不能笼统说\"变慢了\"",
+      "sensor": "junit 逐例 time → 逐例相对基线（最近 3 轮中位数）的倍数，取中位数与最大值",
+      "threshold": "中位数 ≥ ×2（整轮变慢）或 ≤ ×0.5（整轮变快）；或单例 ≥ ×3 且整轮没变",
+      "action": "STATE dur 标注归因；delta_dur 标「环境漂移，不可比」；本轮 dur 不作基线",
+      "owner": "tools/quality.py（dur_stats）",
+      "prove": "tools/quality.py@@STATE dur",
+      "status": "dashboard",
+      "because": "0.1.42 只做到\"说清是谁慢的\"；还没有\"多慢算超时/该拦\"的阈值，硬设一个就成了拍脑袋的数字"
+    },
+    {
       "id": "R6",
       "layer": "可靠性闭环",
       "name": "MTTR τ",
