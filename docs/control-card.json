@@ -153,6 +153,18 @@
       "because": "0.1.42/0.1.43 做到\"说清是谁慢的、慢了多少\"；还没有\"多慢算超时/该拦\"的阈值，硬设一个就成了拍脑袋的数字"
     },
     {
+      "id": "T8",
+      "layer": "技术闭环",
+      "name": "证据与产物对账",
+      "goal": "证据里说的每一件事，都要在它声称的产物里找到同一份记录",
+      "sensor": "evidence.json ↔ junit 用例数/失败数/mtime ↔ case-runs 最近一轮 ↔ trend 最近一行",
+      "threshold": "任一缺失或对不上（含时间差 > 30 分钟）",
+      "action": "EVIDENCE_FAIL reason=no_report/report_mismatch/ledger_mismatch → 门禁红",
+      "owner": "scripts/check-evidence.ps1（对账）",
+      "prove": "scripts/check-evidence.ps1@@Fail \"report_mismatch\"",
+      "status": "loop"
+    },
+    {
       "id": "R6",
       "layer": "可靠性闭环",
       "name": "MTTR τ",
