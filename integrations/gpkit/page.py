@@ -169,6 +169,54 @@ def _norm_unopened(rows) -> list[dict]:
     return out
 
 
+def ledger_rows(index_obj) -> list:
+    """从一轮的 `index.json` 里取出"丢了哪些入口"。
+
+    优先 `unopened_detail`（0.1.46 起的 dict，带 bucket），拿不到再退回 `unopened`
+    （更早格式，只有人话）。**这个退回不是客套**：只读 detail 的话，0.1.46 之前的
+    账本一律读成空，升级后第一轮会看到"上轮什么问题都没有"，`gone` 判不出来、
+    `new` 判错，比不判还糟。旧格式读进来会标 `legacy`，同因交给 `_norm_unopened` 决定。
+    """
+    d = index_obj or {}
+    return d.get("unopened_detail") or d.get("unopened") or []
+
+
+def recur_window_of(cur, prevs, window: int = 4) -> dict:
+    """在相邻两轮之外再看更早的几轮，补上"隔一轮又犯"。
+
+    `recur_of` 只比相邻两轮。一个入口第 1 轮丢、第 2 轮好、第 3 轮又丢，在它的账上
+    是 `new`——也就是"新问题"，处置就等于"再跑一遍看看"。可这三轮下来真正学到的
+    是"它会反复丢"，那和"新问题"是两种完全不同的东西。
+
+    - `prev_judged`：有没有上一轮（同 `recur_of` 的 `judged`，原样透传）；
+    - `hist_judged`：有没有更早的账本轮。没有时 `chronic` 不可判，**不能报 0**；
+    - `chronic`：本轮丢、且更早账本里也丢、**且两次 bucket 相同且已知**的入口。
+      相邻两轮已判 `structural` 的不再重复计入（那条更硬，处置也一样）；
+      任一轮缺 bucket（旧格式或 unknown）就不判——判同因是编的。
+    """
+    prevs = [p for p in (prevs or []) if p is not None]
+    rec = recur_of(cur, prevs[0] if prevs else None)
+    older = prevs[1:1 + max(0, window - 1)]
+    rec["hist_rounds"] = len(older)
+    rec["hist_judged"] = bool(older)
+    st_labels = {x["label"] for x in rec.get("structural") or []}
+    chronic = []
+    if older:
+        ancient = [_norm_unopened(p) for p in older]
+        for u in _norm_unopened(cur):
+            b = u.get("bucket") or "unknown"
+            if b == "unknown" or u["label"] in st_labels:
+                continue
+            hits = [i + 1 for i, rows in enumerate(ancient)
+                    if any(r["label"] == u["label"] and r.get("bucket") == b
+                           and not r.get("legacy") for r in rows)]
+            if hits:
+                chronic.append({"label": u["label"], "bucket": b,
+                                 "rounds_ago": hits, "hits": len(hits)})
+    rec["chronic"] = chronic
+    return rec
+
+
 def recur_summary(rec: dict) -> str:
     """一行判决：`PAGES_RECUR structural=1 flaky=0 new=0 gone=0`。
 
@@ -180,6 +228,12 @@ def recur_summary(rec: dict) -> str:
     s = ("PAGES_RECUR structural={0} flaky={1} new={2} gone={3}"
          .format(len(rec.get("structural") or []), len(rec.get("flaky") or []),
                  len(rec.get("new") or []), len(rec.get("gone") or [])))
+    if rec.get("hist_judged"):
+        s += " chronic={0} hist={1}".format(len(rec.get("chronic") or []),
+                                            rec.get("hist_rounds") or 0)
+    else:
+        # 只有上一轮账本时，"隔轮复发 0"是没查过，不是没有。写成 0 就是假绿。
+        s += " chronic=? hist=0（没有更早账本，隔轮复发未判）"
     lg = len(rec.get("legacy") or [])
     if lg:
         # 上一轮账本没有 bucket（0.1.46 之前）。同因无法判，必须写在同一条判决里，

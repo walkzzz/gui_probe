@@ -134,3 +134,55 @@ def test_recur_of_never_calls_unknown_bucket_structural():
     assert rec["structural"] == []
     assert [x["label"] for x in rec["legacy"]] == ["开始 / 绘制"]
     assert "prev_legacy=1" in recur_summary(rec)
+
+
+def test_ledger_rows_falls_back_to_legacy_unopened():
+    """0.1.46 之前的 index.json 只有人话 `unopened`。只读 detail 会把它读成空账本——
+    跨版本第一轮就会看到"上轮什么问题都没有"，gone 判不出来，比不判更糟。"""
+    from gpkit.page import ledger_rows
+    old = {"unopened": ["ribbon_subs: 开始 / 绘制"]}
+    new = {"unopened": ["x"], "unopened_detail": [_u("开始 / 绘制", "click_miss")]}
+    assert ledger_rows(old) == ["ribbon_subs: 开始 / 绘制"]
+    assert ledger_rows(new) == [_u("开始 / 绘制", "click_miss")]
+    assert ledger_rows({}) == [] and ledger_rows(None) == []
+
+
+def test_recur_window_of_catches_every_other_round():
+    """第 1 轮丢、第 2 轮好、第 3 轮又丢：相邻两轮判成 new（"新问题"），
+    窗口判成 chronic（"它会反复丢"）。两种处置完全不同。"""
+    from gpkit.page import recur_summary, recur_window_of
+    cur = [_u("开始 / 绘制", "click_miss")]
+    prev = [_u("开始 / 绘制", "click_no_layer")]   # 相邻不同因 → flaky
+    older = [_u("开始 / 绘制", "click_miss")]      # 更早同因 → chronic
+    rec = recur_window_of(cur, [prev, older], 4)
+    assert [x["label"] for x in rec["flaky"]] == ["开始 / 绘制"]
+    assert [x["label"] for x in rec["chronic"]] == ["开始 / 绘制"]
+    assert rec["chronic"][0]["hits"] == 1 and rec["chronic"][0]["rounds_ago"] == [1]
+    assert "chronic=1 hist=1" in recur_summary(rec)
+
+
+def test_recur_window_of_does_not_double_count_structural():
+    """相邻两轮同因已经是 structural（更硬的结论），不再进 chronic——一条病不给两份判决。"""
+    from gpkit.page import recur_window_of
+    rec = recur_window_of([_u("图层", "click_no_layer")],
+                          [[_u("图层", "click_no_layer")], [_u("图层", "click_no_layer")]], 4)
+    assert [x["label"] for x in rec["structural"]] == ["图层"]
+    assert rec["chronic"] == []
+
+
+def test_recur_window_of_requires_bucket_in_history():
+    """更早那轮只有人话（legacy）时不许判 chronic：没有 bucket，同因就是编的。"""
+    from gpkit.page import recur_summary, recur_window_of
+    rec = recur_window_of([_u("开始 / 绘制", "click_miss")],
+                          [[_u("开始 / 绘制", "locate_fail")], ["ribbon_subs: 开始 / 绘制（点了没反应）"]], 4)
+    assert rec["chronic"] == []
+    assert rec["hist_rounds"] == 1 and rec["hist_judged"] is True
+
+
+def test_recur_summary_says_chronic_unknown_without_history():
+    """只有上一轮账本时，chronic 是"没查过"，不是 0。写成 0 就是假绿。"""
+    from gpkit.page import recur_summary, recur_window_of
+    rec = recur_window_of([_u("A", "click_miss")], [[_u("B", "click_miss")]], 4)
+    s = recur_summary(rec)
+    assert "chronic=?" in s and "hist=0" in s
+    assert "chronic=0" not in s

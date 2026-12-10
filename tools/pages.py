@@ -28,8 +28,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "integrations"))
 
 from gpkit.gp import Probe, ProbeError, model_nodes  # noqa: E402
-from gpkit.page import (body_of, delta_signature, recur_of, recur_summary, signature,  # noqa: E402
-                        slugify, tip_candidates, unopened_bucket)
+from gpkit.page import (body_of, delta_signature, recur_of, recur_summary,  # noqa: E402
+                        ledger_rows, recur_window_of, signature, slugify, tip_candidates,
+                        unopened_bucket)
 from gpkit.target import load_target  # noqa: E402
 
 
@@ -366,8 +367,10 @@ def _recur_md(rec: dict) -> str:
         return "- **复发**：无上一轮账本，未判（不等于没复发）"
     st, fk, gon = rec.get("structural") or [], rec.get("flaky") or [], rec.get("gone") or []
     lg = rec.get("legacy") or []
-    if not (st or fk or gon or lg):
-        return "- 复发：无（本轮未丢入口，上轮也没有）"
+    ch = rec.get("chronic") or []
+    if not (st or fk or gon or lg or ch):
+        tail = "" if rec.get("hist_judged") else "；隔轮复发未判（只拿到上一轮账本）"
+        return "- 复发：无（本轮未丢入口，上轮也没有）" + tail
     out = []
     if st:
         out.append("**同一原因复发**：" + "、".join(f"`{x['label']}`（{x['bucket']}）" for x in st)
@@ -376,6 +379,10 @@ def _recur_md(rec: dict) -> str:
         out.append("**偶发**（同入口不同原因）：" + "、".join(
             f"`{x['label']}`（上轮 {x['prev_bucket']} → 这轮 {x['bucket']}）" for x in fk)
                    + "——重采一次有意义")
+    if ch:
+        out.append("**隔轮复发**：" + "、".join(
+            f"`{x['label']}`（{x['bucket']}，更早 {rec.get('hist_rounds')} 轮里还犯过 {x['hits']} 次）" for x in ch)
+                   + "——不是新问题，入口或判据本身不稳，改档案比再跑一次有用")
     if gon:
         out.append("本轮好了：" + "、".join(f"`{x['label']}`" for x in gon)
                    + "（上轮有问题，这轮正常，可当偶发证据）")
@@ -395,6 +402,10 @@ def main() -> int:
     ap.add_argument("--max-sub", type=int, default=2, help="每个标签页最多采几个功能区下拉；0=全部")
     ap.add_argument("--prev", default="",
                     help="上一轮的 index.json；给了才能判哪些是复发（structural），哪些只是偶发")
+    ap.add_argument("--hist", default="",
+                    help="更早几轮 index.json 所在目录；给了才能判「隔一轮又犯」（chronic）")
+    ap.add_argument("--window", type=int, default=4,
+                    help="复发窗口：共看几轮（含本轮）。默认 4")
     ap.add_argument("--max-tips", type=int, default=0,
                     help="每页最多悬停几个图标按钮取提示文字；0=全部（默认），负数=不取")
     a = ap.parse_args()
@@ -420,10 +431,25 @@ def main() -> int:
         pp = Path(a.prev)
         try:
             pj = json.loads(pp.read_text(encoding="utf-8"))
-            prev_detail = pj.get("unopened_detail") or []
+            prev_detail = ledger_rows(pj)
             prev_src = str(pp)
         except (OSError, ValueError):
             print(f"  prev 读不出来，复发判定跳过：{pp}")
+    # 更早的账本（--hist 目录）：相邻两轮判不出"隔一轮又犯"。目录里按修改时间取最近的
+    # window-1 份，坏文件跳过并说一声——历史账本读不了只是少一个证据，不该拦住采集。
+    prev_ledgers: list[list] = []
+    hist_src: list[str] = []
+    if prev_detail is not None:
+        prev_ledgers.append(prev_detail)
+    if a.hist:
+        hd = Path(a.hist)
+        cand = sorted(hd.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True) if hd.is_dir() else []
+        for f in cand[:max(0, a.window - 1)]:
+            try:
+                prev_ledgers.append(ledger_rows(json.loads(f.read_text(encoding="utf-8"))))
+                hist_src.append(str(f))
+            except (OSError, ValueError):
+                print(f"  hist 账本读不出来，跳过：{f}")
     rows: list[dict] = []
     sigs: dict[str, str] = {}
     # 覆盖度账本：发现多少 ≠ 查了多少 ≠ 存下多少。只报最后一个数，就会把
@@ -692,7 +718,7 @@ def main() -> int:
                 suspect.append((par, top_n, len(kids)))
         partial = (bool(skipped) or bool(unopened) or bool(suspect) or bool(not_closed)
                    or bool(home_lost) or bool(wrong_ctx))
-        rec = recur_of(unopened, prev_detail)
+        rec = recur_window_of(unopened, prev_ledgers, a.window)
         index = {
             "target": t.name, "app": t.app, "depth": t.depth, "env": t.env, "pid": p.pid,
             "identity": t.identity, "deny": t.nav.deny,
@@ -713,7 +739,7 @@ def main() -> int:
             # 复发判决：structural=同一个入口同一个原因连着两轮（重采无用），
             # flaky=同一个入口换了个原因（才是真偶发），gone=上轮有病这轮好了。
             # prev 记下来，否则过几轮没人知道这个判决是拿哪份账本比的。
-            "unopened_recur": dict(rec, prev=prev_src),
+            "unopened_recur": dict(rec, prev=prev_src, history=hist_src),
             # 浮层没关干净：采到了但环境没恢复，后续点击的基线可能已经漂移
             "not_closed": not_closed,
             # 没回到首页：状态栏/顶栏那几页因此没采（而不是采错了）

@@ -180,6 +180,23 @@ try {
     # 手里就什么都没有。所以先把旧目录整体挪成 .bak，采全了才删；失败就留着并给恢复命令。
     # （AWS S3 2017 的教训：运维动作也要有"最小存活集合"，不能一条命令把安全边界打穿。）
     $pagesBak = "$pagesDir.bak"
+    # 账本历史：相邻两轮只能回答"要犯不犯同一个错"，回答不了"隔一轮再犯"。所以每轮
+    # 把旧 index.json 留一份到 .hist，采集时一起读。只留最近几份：这是查复发用的，
+    # 不是备份——留得越多，"窗口里犯过几次"这个数越说不清。
+    $histDir = "$pagesDir.hist"
+    $oldIdx = Join-Path $pagesDir "index.json"
+    if (Test-Path -LiteralPath $oldIdx) {
+      if (-not (Test-Path -LiteralPath $histDir)) { New-Item -ItemType Directory -Path $histDir -Force | Out-Null }
+      $stamp = (Get-Item -LiteralPath $oldIdx).LastWriteTime.ToString("yyyyMMddTHHmmss")
+      $histCopy = Join-Path $histDir "ledger-$stamp.json"
+      if (-not (Test-Path -LiteralPath $histCopy)) { Copy-Item -LiteralPath $oldIdx -Destination $histCopy -Force }
+      $keep = 3
+      $all = Get-ChildItem -LiteralPath $histDir -Filter "ledger-*.json" | Sort-Object LastWriteTime -Descending
+      if ($all.Count -gt $keep) {
+        $all | Select-Object -Skip $keep | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+      }
+      Write-Output ("  ledger hist={0} 份（{1}）" -f @($all | Select-Object -First $keep).Count, $histDir)
+    }
     if (Test-Path -LiteralPath $pagesBak) { Remove-Item -LiteralPath $pagesBak -Recurse -Force }
     if (Test-Path -LiteralPath $pagesDir) {
       Move-Item -LiteralPath $pagesDir -Destination $pagesBak -Force
@@ -191,6 +208,9 @@ try {
     $prevIdx = Join-Path $pagesBak "index.json"
     $prevArg = @()
     if (Test-Path -LiteralPath $prevIdx) { $prevArg = @("--prev", $prevIdx) }
+    if ((Test-Path -LiteralPath $histDir) -and (Get-ChildItem -LiteralPath $histDir -Filter "ledger-*.json" | Select-Object -First 1)) {
+      $prevArg += @("--hist", $histDir)
+    }
     $capOut = (& $python "$root\tools\pages.py" --target $Target --app $appArg --out $pagesDir --max-sub $MaxSub @prevArg 2>&1 | Out-String)
     if ($capOut -match "PAGES_REFUSED reason=(\S+)") {
       # 一个导航入口都没找到：这不是"产品只有一个页面"，是我们没看懂它的树。
