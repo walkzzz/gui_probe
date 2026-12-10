@@ -15,7 +15,7 @@
 - 构建：`scripts\moon-build.ps1`（Rust 2–3s + moon 编译 + 拷 `uia_bridge.dll`）。**改过 Rust 就必须重建**，否则跑的是旧 DLL，改了像没改。
 - 动手前先读两份：`docs/TARGETS.md`（档案每个字段的作用与默认）、`docs/INPUT-BACKENDS.md`（UIA / WebView2 / 坐标点击各自的边界）。
 
-## 1. 流水线：七步，每步一条判据
+## 1. 流水线：八步，每步一条判据
 
 | # | 做什么 | 命令 | 通过判据（不过就不要往下走） |
 |---|---|---|---|
@@ -26,7 +26,8 @@
 | 4 | 写档案 | `scripts\new-target.ps1 -Name <n> -App "path:<exe>"` 再手改 | `targets/<n>.json` 能被 `gpkit.target.load_target` 回读；`min_nodes` 不超过实测节点数的一半 |
 | 5 | 全量采集 | `$py tools\pages.py --target <n> --max-sub 0 --out draft/integrations/<n>/pages` | `PAGES_OK pages=N uniq=M`；`index.json` 里 `partial=false`、`unopened=0`、`skipped={}`、`coverage` 每类都满 |
 | 6 | 测试点 | `$py tools\testpoints.py --pages <上面那个目录> --app <n> --out-md docs/plans/<n>-pages.md` | 每页至少 1 条；"缺口"一节写的是"没采"，不是"不存在" |
-| 7 | 套件 + 收尾 | `scripts\test-product.ps1 -Target <n> -MaxSub 0` | `PRODUCT_PASS target=<n> passed>=pages pages=N points=N leftover=0` |
+| 7 | 套件 + 收尾 | `scripts\test-product.ps1 -Target <n> -MaxSub 0` | `EVIDENCE ... passed=N/N dirty=false sut=...`，末行 `PRODUCT_PASS ... leftover=0` |
+| 8 | 门禁 | `pwsh -NoProfile -File scripts\release-ready.ps1` | 十二项全 PASS，末行 `RELEASE_READY: YES`；evidence 行带 `cross=report+ledger+trend` |
 
 纳门禁时给 `scripts\integrations-accept.ps1` 加 `-With<Name>`；默认不开，它会独占前台十几分钟。
 
@@ -46,7 +47,34 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 4. **强证据优先**：节点数是弱证据（壳窗口 7 个节点、真页面 40+ 都可能被当成"起来了"）；强证据是**业务控件名 + 结构签名 + 页面 identity**。
 5. **同类症状第二次出现，就把它变成工具里的一个判据**，不要写第三个一次性脚本。这个栈存在的理由就是这个。
 
-## 3. 假象清单（最值钱的一节）
+## 3. 绿灯要能自证：四个问题、一次对账
+
+产品层跑绿不是终点。一块绿灯必须能回答四件事，答不上就是假绿：
+
+| 问题 | 判据 | 答不上时叫 |
+|---|---|---|
+| 验的是哪版代码？ | `sha` + `dirty=false` + 是 HEAD 的**祖先** | `dirty` / `orphan` |
+| 验的是哪个程序？ | `sut.path/size/mtime/sha256` 与当前 exe 一致 | `sut_missing` / `sut_changed` |
+| 验完之后又动过会改结论的东西吗？ | `git diff sha..HEAD` 命中 watch 清单 | `stale` |
+| 这份绿灯是这次跑出来的吗？ | junit / `case-runs` / `trend` 里能找到同一时刻、同样的 N/N | `no_report` / `report_mismatch` / `ledger_mismatch` |
+
+前三个答案都写在 `evidence.json` 自己身上，第四个必须去产物里找——**这是唯一能挡"照字段手写一份"的判据**。手写二十个字段很容易，同步伪造三个由不同程序产生、其中两份还是追加写的文件，很难。
+
+三处细节：
+
+- **祖先关系要显式查**。`git diff sha..HEAD` 在任何两棵树之间都能算，一个"另一条分支上内容恰好一样"的提交也能骗过 diff——它证明的是"内容相同"，不是"这就是那条历史"。
+- **时间要和数字一起比**。只比数字的话，把昨天那份证据的字段抄一遍照样过。
+- **被测对象指的是那个 exe**，不是仓库。把被测算的程序换成另一份构建，证据照样新鲜、门禁照样绿，而所有断言验的是旧程序。
+
+**发版顺序不能倒**：bump → `sync-version.ps1` → **先提交**（不 tag）→ 跑产品层 → 门禁 → 再提交快照 → `git tag` → push → 等 100–135s 回读 Pages。
+
+倒过来（先跑后提交）的后果：证据里 `sha` 指向旧 HEAD，实际跑的是"HEAD + 没入库的改动"，提交后谁也复现不出来，而证据上端端正正一个干净 sha。
+
+门禁十二项：`deny-warn / version / sleep / md-links / control-card / bridge / tests / evidence / preflight / coverage / site / replay`。
+
+`-SkipXxx` 只给 CI 用（没有真机证据的环境）。**被 `-SkipEvidence` 绕过去的产品层门禁，比没有门禁更危险**——它还挂着绿牌。
+
+## 4. 假象清单（最值钱的一节）
 
 | 看着像成了 | 实际 | 怎么区分 |
 |---|---|---|
@@ -73,8 +101,13 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 | 状态栏/顶栏那几页采到了，但内容像是别的 tab | 采它们之前"回首页"点完没验，`wait_until` 超时返回的仍是上一个 tab | 回首页要点一次验一次 body；采完检查页面身份，`index.json` 的 `wrong_ctx` / `home_lost` |
 | 同一页的图标按钮，今天 17 个都取到提示、明天 8 个说"没气泡" | 悬停那一次没赶上，被写成了"这个按钮没内容" | 另起进程同页连做三轮对照；取不到就重试一次，看末行 `retry=N` |
 | 截图校验连轮报 `SUSPECT`，打开看却又挑不出毛病 | 页里有滚动容器，滚出视口的项在树里有坐标、屏幕上没有；`out_of_window > 0` 被当成了"树与屏幕不一致" | 看 `interactive` 与 `flat`：`flat=0` 就说明可见的可点节点都画出来了，这类应记 `SCROLLED` 并附 `outside=N`，不该叫 `SUSPECT` |
+| 证据新鲜、门禁全绿 | 被测程序已经换了一份构建，断言验的是旧程序 | `sut.sha256` 前 12 位 vs 当前 `Get-FileHash`；换目录也算换 |
+| 证据的数字全对 | 不是同一次跑（字段是抄的），或报告是上一轮的 | evidence 行有没有 `cross=report+ledger+trend`；junit mtime 与 `ts` 是否同一时刻 |
+| 通过率 100% | 覆盖是靠"点了没崩"堆出来的，不是断言堆出来的 | `points` 与断言条数、`coverage` 比值；无断言测试只会抬高覆盖率 |
+| 整轮时长涨了 3 倍 | 多半是环境变慢，不是代码变慢 | `STATE dur` 的归因（`env` / `spike` / `drift`）；别拿一个总时长当性能回归 |
+| 时长一直"与基线一致" | 基线跟着现状漂了，退化被吸收成常态 | `ANCHOR 能力线 ×N` 看的是"这机器最好时多快"，不是最近几轮 |
 
-## 4. 症状 → 先查哪里
+## 5. 症状 → 先查哪里
 
 | 症状 | 首查 | 确认方式 |
 |---|---|---|
@@ -89,24 +122,32 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 | `点完没到目标页：期望「注释」实际「插入」` | 切页点击被吃（只激活了窗口） | 切页判据看页面标题，不是看结构 diff；标题不对就再点，三次才算失败 |
 | 某页的控件"定位不到唯一节点" | 树还在上一页，那一页压根没有这个类 | 先确认 `body` 是期望页，再谈定位 |
 | `GATE_FAIL site: 端口 8788 已被 pid=… 占用` | 上一轮服务没退干净 | `Stop-Process -Id <pid> -Force` 后重跑；配置已改成不复用已有服务 |
+| `EVIDENCE_FAIL reason=sut_changed` | 被测程序被升级/换了目录 | 重跑产品层；**别去改证据里的哈希**，那等于把尺子改了去凑数 |
+| `reason=report_mismatch` | 证据是手写的，或报告是上一轮的 | 看 junit mtime 与 `evidence.ts` 是否同一时刻 |
+| `reason=stale` | 证据之后动过 watch 清单里的路径 | `git log --oneline <sha>..HEAD -- integrations/products tools/testpoints.py` |
+| `SENSOR trust=false ... f 样本不足` | 判据改动把 f 的样本段切断了 | 看 `STATE 判据段 epoch=`；同一段攒够 3 轮才有结论，别急着读 f |
 
-## 5. 交付物（缺一样就是没做完）
+## 6. 交付物（缺一样就是没做完）
 
 - `targets/<n>.json` —— 产品差异只在这份档案里
 - `draft/integrations/<n>/pages/` —— 每页 `raw.json` / `model.txt` / `png` / `overlay.png` + `index.json` + `pages.md`
 - `docs/plans/<n>-pages.md` —— 页面矩阵、逐页测试点、覆盖缺口、跑法
 - `integrations/products/<n>/test_<n>_pages.py` —— 套件，每条用例自己收尾（`finally` 里关）
-- `draft/reports/<n>-product.xml|html` —— 本轮报告
+- `draft/reports/<n>-product.xml|html|evidence.json` —— 本轮报告 + 证据（带 `sut` 与 `dirty`）
 - 末行 `PRODUCT_PASS ... leftover=0`，且 `Get-Process` 里没有本次新起的实例
+- 门禁 `RELEASE_READY: YES`，且 evidence 行带 `cross=report+ledger+trend`
 
-## 6. 细节在哪
+## 7. 细节在哪
 
 - 命令、参数、产物位置：`docs/TARGETS.md`、`docs/INTEGRATIONS.md`、`docs/CASE.md`、`docs/DESKTOP.md`、`docs/MCP.md`
 - 每条坑的现象 / 根因 / 做法（含三条已证伪、别再试的方案）：在 `desktop-app-probe` skill 的 `references/pitfalls.md`
+- 质量口径与判据演进（每一条为什么加、加了之后改变了什么决策）：`docs/QUALITY-CONTROL.md`
+- 控制卡（谁的目标、谁的传感器、什么阈值、什么动作）：`docs/CONTROL-CARD.md`
+- 发版五步与"顺序不能倒"的完整版：`docs/OPERATIONS.md`
 - 一次真实交付的完整时间线与数据：`docs/plans/cad-pages.md` + 本文档的"CAD 那一轮"一节
 - 输入后端差异（UIA / WebView2 / 坐标点击）：`docs/INPUT-BACKENDS.md`
 
-## 7. CAD 那一轮（拿来对照"完成"长什么样）
+## 8. CAD 那一轮（拿来对照"完成"长什么样）
 
 目标 `C:\Users\Administrator\AppData\Local\CAD\cad.exe`（Tauri + WebView2，类 AutoCAD 界面）。
 
@@ -115,7 +156,8 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 - `targets/cad.json` 的 `env` 必须带 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility`，否则没有 DOM 层节点。
 - 全量采集 24 页：`tabs 6/6`、`ribbon_subs 12/12`、`status_subs 3/3`、`panels 2/2`，`partial=false`、`unopened=0`、`skipped={}`；签名 uniq 16（两页同签名属正常）；图标按钮 tips 102 got / 0 none。
 - 各页节点数：开始 156 / 插入 85 / 注释 100 / 视图 102 / 管理 89 / 输出 83；下拉页 93–161。
-- 29 个测试点、套件 12 条 `TOGGLES`；回归 `PRODUCT_PASS target=cad passed=29 pages=24 points=29 leftover=0`，853s。
+- 29 个测试点、套件 12 条 `TOGGLES`；回归 `PRODUCT_PASS target=cad passed=29 pages=24 points=29 leftover=0`。
+- 同一套件在这台机器上的耗时随环境变过 617s → 1758s → 1944s，产品行为没变——**所以时长要带归因读**，不能当性能回归。
 
 两个容易搞错的结构判断：
 
