@@ -202,6 +202,11 @@ try {
     }
     $pages = [int]$Matches[1]
     Write-Output ("  capture pages={0} uniq={1}" -f $pages, $Matches[2])
+    # 采集把"没打开"的入口逐条记进 index.json，但采集的 stdout 只有失败时才整段回显。
+    # 传感器打出来的那一行如果没人转述，等于没装：判"重采还是改判据"的人只会看到
+    # partial=true，看不到原因。这里把那一行原样转出来（0 条也转，绿的时候要能看见"0"）。
+    $unLine = ($capOut -split "`r?`n" | Where-Object { $_ -match "PAGES_UNOPENED" } | Select-Object -Last 1)
+    if ($unLine) { Write-Output ("  " + $unLine.Trim()) }
     if ($capOut -match "partial=true") {
       # 采不全不算失败（-MaxSub 是投递预算，不是准入条件），但必须留痕
       Write-Output "  capture partial=true（有导航分支未采集，测试点文档已标注覆盖边界）"

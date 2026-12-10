@@ -27,10 +27,14 @@ P37：采集丢一个入口，账本只留下一句人话。
 - `index.json` 新增 `unopened_detail`（`kind/label/why/bucket/nodes_before/nodes_after/front/attempts`）。`unopened` 仍保留原样的人话列表——`quality.py` 的 `sensor_trust` 和 `testpoints.py` 读的是它，不动下游。
 - 采集结束打一行 `PAGES_UNOPENED n=3 buckets=click_miss:2 locate_fail:1`，按原因排序而不是按入口。扫日志就能决定"重采还是改判据"。
 - 归因词典 `gpkit.page.unopened_bucket()`：有形态元组只认元组，没有才退回读消息。前四个名字与 `quality.py` 的 `BUCKET_*` 同名，契约测试守住（不许账本维护两套词）。
+- `test-product.ps1` 把这一行原样转出来（0 条也转）：以前采集的 stdout 只有失败时才整段回显，于是 `partial=true` 时人只看得到"采不全"，看不到原因。
 
 边界说清楚：这一版**不承诺偶发不再发生**。它承诺的是下次真发生时，账本能立刻回答"是哪种"，以及"上一轮那个同名入口是不是同一个原因"。传感器先装，数据等真事件。
 
+同样说清楚：本轮真实采集是 `n=0`（`partial=false`，24 页齐），所以"失败时那条记录长什么样"**没有被真事件验过**。验过的是两半各自的行为——`unopened_summary()` 对空/多原因的生成、以及 PowerShell 对 `PAGES_UNOPENED` 行的提取。不把"两半都通"说成"端到端验过"。
+
 契约测试 60 → 63。
+
 ## [0.1.45] - 2026-12-10
 
 P36：判据只躺在 references 里，等于没有。
