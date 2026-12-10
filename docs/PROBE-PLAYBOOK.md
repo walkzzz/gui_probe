@@ -122,6 +122,8 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 | `点完没到目标页：期望「注释」实际「插入」` | 切页点击被吃（只激活了窗口） | 切页判据看页面标题，不是看结构 diff；标题不对就再点，三次才算失败 |
 | 某页的控件"定位不到唯一节点" | 树还在上一页，那一页压根没有这个类 | 先确认 `body` 是期望页，再谈定位 |
 | `GATE_FAIL site: 端口 8788 已被 pid=… 占用` | 上一轮服务没退干净 | `Stop-Process -Id <pid> -Force` 后重跑；配置已改成不复用已有服务 |
+| `PAGES_RECUR … chronic=? hist=0` | 只拿到上一轮账本，`pages.hist/` 里没有更早的 | 正常（首次跑完会留下 1 份）；连着几轮还是 0 份，去看 `pages.hist/` 是否被清掉；不要把它读成"没复发" |
+| 跨版本第一轮 `gone=0` 且 `new` 变多 | 旧 `index.json` 只有 `unopened` 字符串，没有 `unopened_detail`，被读成空账本 | 0.1.48 起 `ledger_rows()` 两种字段都读；改采集侧读账本的代码时，先确认它读的是 `ledger_rows()` 而不是 `get("unopened_detail")` |
 | `GATE_FAIL site: 页面用例未全绿`，可报告是旧的 | 端口根本绑不上（`WinError 10013`），webServer 没起来，测试一条没跑 | `netsh int ipv4 show excludedportrange protocol=tcp` 看 8788 是否落在保留段；0.1.47 起会自动换号并打 `site port=…`，不再把环境事故报成页面 bug |
 | `EVIDENCE_FAIL reason=sut_changed` | 被测程序被升级/换了目录 | 重跑产品层；**别去改证据里的哈希**，那等于把尺子改了去凑数 |
 | `reason=report_mismatch` | 证据是手写的，或报告是上一轮的 | 看 junit mtime 与 `evidence.ts` 是否同一时刻 |

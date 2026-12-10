@@ -9,6 +9,24 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.48] - 2026-12-10
+
+P39：微分够了，缺积分——"隔一轮又犯"也是复发。
+
+0.1.47 拿相邻两轮做差分，能回答"这次是不是又犯了同一个错"。它回答不了另一件事：这个入口是不是**反复**在犯。第 1 轮丢、第 2 轮好、第 3 轮又丢，在 0.1.47 的账上是 `new`（新问题），处置就等于"再跑一遍看看"——而它是第三次了。
+
+- `gpkit.page.recur_window_of(cur, prevs, window=4)`：相邻两轮照旧判 `structural` / `flaky` / `new` / `gone`；更早几轮补 `chronic`（同入口、同 bucket、更早账本里也犯过）。已判 `structural` 的不再计入 `chronic`——一条病不给两份判决，否则读的人要自己决定信哪条。
+- **三态不合并**：`judged=false`（没上一轮）/ `hist_judged=false`（没更早账本，输出 `chronic=? hist=0`）/ 两者都有。只给一轮账本时报 `chronic=0` 就是假绿：那个 0 是"没查过"。
+- 采集加 `--hist` / `--window`；`test-product.ps1` 每轮把旧 `index.json` 留一份到 `pages.hist/`，只留最近 3 份。**这是查复发用的，不是备份**：留得越多，"窗口里犯过几次"这个数越说不清。
+- `index.json` 的 `unopened_recur` 增 `chronic` / `hist_rounds` / `hist_judged` / `history`；`pages.md` 直接写处置（隔轮复发："不是新问题，改档案比再跑一次有用"）。
+- 控制卡 R5 的判据与传感同步到 `chronic`。
+
+**又撞上同一种坑**：采集读账本时只读 `unopened_detail`，而 0.1.46 之前的 `index.json` 只有人话 `unopened`——旧账本一律读成空。0.1.47 已经在 `_norm_unopened` 里处理了旧**格式**，却没处理旧**字段**，于是跨版本第一轮会看到"上轮什么问题都没有"：`gone` 判不出来，`new` 判错，比不判更糟。新增 `ledger_rows()` 统一两读，`prev` 与 `hist` 都走它。
+
+该版实测：真账本窗口（`pages.bad8` 作上一轮，`pages.bad3` / `pages.bad` 作更早）→ `PAGES_RECUR structural=0 flaky=0 new=0 gone=1 chronic=0 hist=2`，`gone` 是 `开始 / 绘制`，和当年真丢的入口对上；旧格式没有 bucket，`chronic` 一律不判。构造账本验了判的方向（隔轮同因 → `chronic=1`；相邻不同因 + 更早同因 → `flaky` 与 `chronic` 同时成立）。契约测试 68 → 73。
+
+诚实边界：`chronic` 的正向判决只有构造账本验过，没在真事件里出现过——本机这两轮采集 `unopened=0`，没有真丢的入口可供复发。得到第一个真的隔轮复发，才算是这条判据被真事件验过。
+
 ## [0.1.47] - 2026-12-10
 
 P38：知道"是哪种"了，还是不知道"还犯不犯"。

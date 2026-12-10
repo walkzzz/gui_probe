@@ -1,6 +1,6 @@
 # cad 页面测试点（控件树 + 截图推导）
 
-- 页面数：24（结构签名 23 种）
+- 页面数：24（结构签名 24 种）
 - 标签页 6 / 子面板 15 / 顶栏面板 2
 - 测试点：29（P0 6 / P1 23）
 - 覆盖：标签页 6/6、功能区下拉 12/12、状态栏下拉 3/3、顶栏面板 2/2
@@ -9,7 +9,7 @@
 
 | 页面 | 入口控件 | 功能区 | 节点 | 结构签名 | 截图 |
 |---|---|---|---|---|---|
-| 根页面 | `-` | 开始 | 155 | `c51e0b235145` | ![00_root.png](../../draft/integrations/cad/pages/00_root.png) |
+| 根页面 | `-` | 开始 | 156 | `180aebbd3a2f` | ![00_root.png](../../draft/integrations/cad/pages/00_root.png) |
 | 开始 | `rbtab-home` | 开始 | 155 | `c51e0b235145` | ![01_rbtab-home.png](../../draft/integrations/cad/pages/01_rbtab-home.png) |
 | 开始 / 矩形 options | `rb-sm-arrow` | 开始 | 158 | `Δ0b11dcb97f67` | ![01_rbtab-home_s1.png](../../draft/integrations/cad/pages/01_rbtab-home_s1.png) |
 | 开始 / 修剪 options | `rb-sm-arrow` | 开始 | 158 | `Δ9048dfb9164c` | ![01_rbtab-home_s2.png](../../draft/integrations/cad/pages/01_rbtab-home_s2.png) |
@@ -179,7 +179,6 @@
 
 ## 覆盖缺口
 
-- 1 页与其它页结构签名重复，需要人工确认是否真的同一页
 - 对话框（新建图形/打开/保存）不在自动用例里：会弹系统窗口，挡住后续用例的窗口绑定
 - 画布（Document）只有坐标没有语义，几何正确性要靠 tools/draw.py 的像素 diff 单独验
 
