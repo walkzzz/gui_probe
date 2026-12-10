@@ -125,7 +125,11 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 | `EVIDENCE_FAIL reason=sut_changed` | 被测程序被升级/换了目录 | 重跑产品层；**别去改证据里的哈希**，那等于把尺子改了去凑数 |
 | `reason=report_mismatch` | 证据是手写的，或报告是上一轮的 | 看 junit mtime 与 `evidence.ts` 是否同一时刻 |
 | `reason=stale` | 证据之后动过 watch 清单里的路径 | `git log --oneline <sha>..HEAD -- integrations/products tools/testpoints.py` |
+| `PAGES_UNOPENED n=1 buckets=click_miss:1` | 这轮丢了个入口，先别急着重采 | 看 `index.json` 的 `unopened_detail`：`front=false` → 重采必好；`nodes_after<40` → 抬前台重采；`nodes_after==nodes_before` 且 `front=true` → 改定位或判据，重采没用 |
+| 同一个入口每轮都进 `unopened`，同一句人话 | 分不出偶发还是结构性 | 0.1.46 起比对 `unopened_detail[].bucket`：两轮同一个 bucket = 结构性；两轮不同 bucket 才算偶发 |
 | `SENSOR trust=false ... f 样本不足` | 判据改动把 f 的样本段切断了 | 看 `STATE 判据段 epoch=`；同一段攒够 3 轮才有结论，别急着读 f |
+
+降级路径（`unopened`）必须留双层记录：`why` 给人读，`bucket/nodes_before/nodes_after/front/attempts` 给下一轮工具读。同一个入口两轮出现、且 `bucket` 相同，才是结构性；两轮不同 `bucket` 才算偶发。只记人话的账本没法回答这个区别，而它决定"要不要花 20 分钟重采"。
 
 ## 6. 交付物（缺一样就是没做完）
 

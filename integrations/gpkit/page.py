@@ -67,6 +67,38 @@ def tries_bucket(tries) -> str:
     return "unknown"
 
 
+def unopened_bucket(why: str, diag: dict | None = None) -> str:
+    """采集时"点了没开"的归因形态。词典与 `tries_bucket` / `quality.py` 的 BUCKET_* 同源。
+
+    为什么采集端也要归因：账本里只写"点了没反应"，下一轮没人分得清这是没点到、
+    层没开、还是树塌了。三种处置完全不同——没点到要改定位，层没开要改判据，
+    树塌了要抬前台——而"要不要重采 20 分钟"全取决于这个区别。
+
+    先看点击形态元组（有就是硬证据），没有再退回读人话消息。反过来不行：
+    消息里的措辞会随文案改动，元组是结构化的。
+    """
+    d = diag or {}
+    tries = d.get("tries") or []
+    if tries:
+        b = tries_bucket(tries)
+        if b != "unknown":
+            return b
+    w = why or ""
+    if "点完没到目标页" in w:
+        return "wrong_page"
+    if "定位不到" in w or "找不到" in w or "没有唯一" in w:
+        return "locate_fail"
+    if "树太薄" in w:
+        return "tree_collapsed"
+    if "签名变了但不足判据" in w:
+        return "click_no_layer"
+    if "节点数与签名都没变" in w:
+        return "click_miss"
+    if "超时" in w or "Timeout" in w or "timeout" in w:
+        return "timeout"
+    return "unknown"
+
+
 def delta_signature(parent_text: str, child_text: str) -> str:
     """子页相对父页**新增**那部分的结构签名；没有新增返回空串。
 

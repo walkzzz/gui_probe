@@ -28,7 +28,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "integrations"))
 
 from gpkit.gp import Probe, ProbeError, model_nodes  # noqa: E402
-from gpkit.page import body_of, delta_signature, signature, slugify, tip_candidates  # noqa: E402
+from gpkit.page import (body_of, delta_signature, signature, slugify, tip_candidates,  # noqa: E402
+                        unopened_bucket)
 from gpkit.target import load_target  # noqa: E402
 
 
@@ -224,9 +225,16 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "",
             snap = now
     before_sig = signature(snap.text) if snap.nodes >= 20 else ""
     cur = snap
-    for _ in range(3):
+    # 每次点击的形态记下来（与产品层 junit 里那串元组同格式），失败时才能说出是哪一种。
+    # 只写一句"点了没反应"的账本，下一轮既分不清"没点到"还是"层没开"，也没法判断
+    # 这是偶发还是结构性——而那正是"要不要重采 20 分钟"的依据。
+    tries: list[tuple] = []
+    for i in range(3):
         d = p.click_at(cur, auto=node["auto"], name=node["name"], cls=node["class"])
         after = d["after"] if d["after"].nodes >= 20 else p.wait_nodes(40, tag=tag + "_c")
+        same_sig = signature(after.text) == before_sig if after.nodes >= 20 else True
+        tries.append((i, d.get("added", 0), d.get("removed", 0), d.get("changed", 0),
+                      after.nodes, same_sig, d.get("front", True), d.get("blind", 0)))
         if expect_body:
             seen = identity_of(model_nodes(after.text), t) if after.nodes >= 20 else ""
             if seen == expect_body:
@@ -262,30 +270,90 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "",
         time.sleep(0.25)
     if expect_body:
         seen = identity_of(model_nodes(cur.text), t) if cur.nodes >= 20 else ""
-        raise ProbeError(f"点完没到目标页：期望「{expect_body}」实际「{seen}」")
+        raise _diag_error(f"点完没到目标页：期望「{expect_body}」实际「{seen}」",
+                          snap, cur, tries, sig_moved=None)
     # 失败原因必须带出来。账本上只写一个 "unopened"，下一轮没人知道它是
     # "没弹层"、"弹了又被收掉"、还是"树塌到 40 以下"——三种事的处置完全不同。
     # 降级（不抛）由 try_click 决定，这里只负责把"为什么"构造好。
     thin = cur.nodes < 40
     sig_moved = signature(cur.text) != before_sig
-    raise ProbeError(
+    raise _diag_error(
         f"点了没变化：{node['name'] or node['auto'] or node['class']}"
         f"（nodes {snap.nodes}→{cur.nodes}，"
-        f"{'树太薄不足 40' if thin else ('签名变了但不足判据' if sig_moved else '节点数与签名都没变')}）")
+        f"{'树太薄不足 40' if thin else ('签名变了但不足判据' if sig_moved else '节点数与签名都没变')}）",
+        snap, cur, tries, sig_moved=sig_moved)
+
+
+def _diag_error(msg: str, before, after, tries: list, sig_moved=None) -> ProbeError:
+    """把"为什么没开"连同证据一起挂到异常上，消息本身仍然人读得懂。
+
+    诊断信息不能只往字符串里塞：调用方要按字段聚合（这轮 5 个没开，是 5 个不同原因
+    还是同一个原因重复 5 次？），字符串只能靠正则猜。挂成属性，谁需要谁来读。
+    """
+    e = ProbeError(msg)
+    e.diag = {
+        "nodes_before": int(getattr(before, "nodes", 0)),
+        "nodes_after": int(getattr(after, "nodes", 0)),
+        "sig_moved": bool(sig_moved),
+        "tries": tries,
+        "front": bool(tries[-1][6]) if tries else None,
+        "bucket": unopened_bucket(msg, {"tries": tries}),
+    }
+    return e
 
 
 def try_click(p: Probe, t, snap, node: dict, expect_body: str = "", tag: str = "nav")\
-        -> tuple[bool, str]:
+        -> tuple[bool, str, dict]:
     """点一下，把"定位不到"降级成"没打开"，不让单个入口把整轮采集变成零资产。
 
     定位失败是本地事实（懒渲染、名字被替换、节点只在某个状态下存在）。处置应该是
     "记下来 + 继续采下一个"，而不是让前面 20 分钟采到的页一起丢掉——0.1.32 收尾时
     就是这么崩的：`搜索命令` 那一下定位不到，整轮 22 页全没落盘。
+
+    第三个返回值是诊断（形态名、前后节点数、每次点击的形态元组）。账本要存的是它，
+    不是一句人话——人话只能看，不能聚合。
     """
     try:
-        return click_node(p, t, snap, node, expect_body=expect_body, tag=tag), ""
+        return click_node(p, t, snap, node, expect_body=expect_body, tag=tag), "", {}
     except ProbeError as e:
-        return False, str(e).replace("\n", " ")[:160]
+        diag = dict(getattr(e, "diag", {}) or {})
+        diag.setdefault("bucket", unopened_bucket(str(e), diag))
+        return False, str(e).replace("\n", " ")[:160], diag
+
+
+def note_unopened(book: list, kind: str, label: str, why: str = "",
+                  diag: dict | None = None) -> None:
+    """记一笔"没打开"。人话给页面看，字段给下一轮的工具看。
+
+    只存人话的代价是实测过的：连续两轮都出现过 `绘制` 点不开，账本上都是
+    "点了没反应"，看不出是同一个原因还是两次不同原因——于是两轮都只能整轮重采，
+    既不知道重采会不会好，也不知道该改哪段代码。字段落下来，第二次发生时就能对着
+    上一轮的同名入口比形态，而不是重新猜。
+    """
+    d = dict(diag or {})
+    book.append({
+        "kind": kind,
+        "label": label,
+        "why": (why or "")[:160],
+        "bucket": d.get("bucket") or unopened_bucket(why, d),
+        "nodes_before": d.get("nodes_before"),
+        "nodes_after": d.get("nodes_after"),
+        "front": d.get("front"),
+        "attempts": len(d.get("tries") or []) or None,
+    })
+
+
+def unopened_summary(book: list[dict]) -> str:
+    """一行汇总：`PAGES_UNOPENED n=3 buckets=click_miss:2 locate_fail:1`。
+
+    为什么按 bucket 排序输出而不是按入口排：决定"要不要重采"看的是原因，
+    不是名字。同一原因重复，多半是判据/环境问题；各色原因散开，才是产品真的
+    有些控件不弹层。
+    """
+    from collections import Counter
+    c = Counter(u.get("bucket", "unknown") for u in book)
+    parts = " ".join(f"{k}:{v}" for k, v in sorted(c.items(), key=lambda kv: (-kv[1], kv[0])))
+    return f"PAGES_UNOPENED n={len(book)} buckets={parts or '-'}"
 
 
 def main() -> int:
@@ -320,7 +388,7 @@ def main() -> int:
     cover = {"tabs": [0, 0], "ribbon_subs": [0, 0], "status_subs": [0, 0], "panels": [0, 0]}
     # 点了没反应的入口：是事实，不是页面。和"没采到"必须分开记——
     # 前者说明控件本身不弹层，后者说明我们没去看。混成一个数就会互相掩盖。
-    unopened: list[tuple[str, str]] = []
+    unopened: list[dict] = []
     # 浮层关不干净：这不是"没采到"，是"采完之后环境没恢复"。单列，因为处置不同——
     # 前者要再看那个控件，后者要修点击/收尾流程。
     not_closed: list[str] = []
@@ -370,10 +438,10 @@ def main() -> int:
         for i, tab in enumerate(tabs, 1):
             tag = f"{i:02d}_{slugify(tab['auto'] or tab['name'], 'tab' + str(i))}"
             first_tab = first_tab or tab["auto"]
-            ok_tab, why_tab = try_click(p, t, base, tab, expect_body=tab["name"], tag=tag + "_nav")
+            ok_tab, why_tab, diag_tab = try_click(p, t, base, tab, expect_body=tab["name"], tag=tag + "_nav")
             if not ok_tab:
                 # 切不过去就记一笔走下一个：卡在这一页会把后面所有页都记成同一份树
-                unopened.append(("tabs", f"{tab['name']}" + (f"（{why_tab}）" if why_tab else "")))
+                note_unopened(unopened, "tabs", f"{tab['name']}", why_tab, diag_tab)
                 p.press_escape(1)
                 continue
             page_snap = wait_until(
@@ -406,11 +474,11 @@ def main() -> int:
                 page_sig = page["signature"]
             for j, sub in enumerate(subs_here[:limit], 1):
                 sub_tag = f"{tag}_s{j}"
-                opened, why = try_click(p, t, page["_snap"], sub, tag=sub_tag)
+                opened, why, diag = try_click(p, t, page["_snap"], sub, tag=sub_tag)
                 if not opened:
                     # 点了没反应：记下来（这是事实），但不当作一页存，也不再去点它收弹层
-                    unopened.append(("ribbon_subs", f"{tab['name']} / {sub['name']}"
-                                     + (f"（{why}）" if why else "")))
+                    note_unopened(unopened, "ribbon_subs", f"{tab['name']} / {sub['name']}",
+                                  why, diag)
                     p.press_escape(1)
                     continue
                 sub_snap = wait_until(
@@ -419,8 +487,10 @@ def main() -> int:
                 if signature(sub_snap.text) == page_sig:
                     # 等到超时结构也没变：这是"没打开"，不是"和父页一样"。
                     # 记进未采清单——存成一张同签名的页，等于把漏采抹平成"重复页"。
-                    unopened.append(("ribbon_subs", f"{tab['name']} / {sub['name']}"
-                                     f"（点了没变化，签名仍等于父页 {page_sig[:12]}，{sub_snap.nodes} 节点）"))
+                    note_unopened(unopened, "ribbon_subs", f"{tab['name']} / {sub['name']}",
+                                  f"点了没变化，签名仍等于父页 {page_sig[:12]}，{sub_snap.nodes} 节点",
+                                  {"bucket": "click_no_layer", "nodes_before": page["_snap"].nodes,
+                                   "nodes_after": sub_snap.nodes})
                     p.press_escape(1)
                     continue
                 record(p, t, sub_tag, i, f"{tab['name']} / {sub['name']}",
@@ -484,24 +554,27 @@ def main() -> int:
         at_home = identity_of(model_nodes(base.text), t) in ("", home_body)
         if not at_home:
             for label, kind in ((s["name"], "status_subs") for s in status_subs):
-                unopened.append((kind, f"状态栏 / {label}（基线不在首页，未采）"))
+                note_unopened(unopened, kind, f"状态栏 / {label}", "基线不在首页，未采",
+                              {"bucket": "wrong_context"})
             for panel in panels:
-                unopened.append(("panels", f"{panel['name']}（基线不在首页，未采）"))
+                note_unopened(unopened, "panels", f"{panel['name']}", "基线不在首页，未采",
+                              {"bucket": "wrong_context"})
             status_subs, panels = [], []
         limit = len(status_subs) if a.max_sub == 0 else a.max_sub
         for j, sub in enumerate(status_subs[:limit], 1):
             tag = f"s{j:02d}_{slugify(sub['name'], 'status' + str(j))}"
-            ok_s, why_s = try_click(p, t, base, sub, tag=tag)
+            ok_s, why_s, diag_s = try_click(p, t, base, sub, tag=tag)
             if not ok_s:
-                unopened.append(("status_subs", f"状态栏 / {sub['name']}"
-                                 + (f"（{why_s}）" if why_s else "")))
+                note_unopened(unopened, "status_subs", f"状态栏 / {sub['name']}", why_s, diag_s)
                 p.press_escape(1)
                 continue
             sub_snap = wait_until(p, tag,
                                   lambda s: s.nodes >= 40 and signature(s.text) != base_sig)
             if signature(sub_snap.text) == base_sig:
-                unopened.append(("status_subs", f"状态栏 / {sub['name']}"
-                                    f"（点了没变化，签名仍等于根页 {base_sig[:12]}，{sub_snap.nodes} 节点）"))
+                note_unopened(unopened, "status_subs", f"状态栏 / {sub['name']}",
+                              f"点了没变化，签名仍等于根页 {base_sig[:12]}，{sub_snap.nodes} 节点",
+                              {"bucket": "click_no_layer", "nodes_before": base.nodes,
+                               "nodes_after": sub_snap.nodes})
                 p.press_escape(1)
                 continue
             row = record(p, t, tag, 0, f"状态栏 / {sub['name']}", sub["auto"] or sub["class"], "00_root",
@@ -517,9 +590,9 @@ def main() -> int:
         base_idx = len(tabs) + 1
         for j, panel in enumerate(panels, 1):
             tag = f"{base_idx + j:02d}_{slugify(panel['class'] or panel['name'], 'panel' + str(j))}"
-            ok, why = try_click(p, t, base, panel, tag=tag)
+            ok, why, diag = try_click(p, t, base, panel, tag=tag)
             if not ok:
-                unopened.append(("panels", f"顶栏 / {panel['name']}" + (f"（{why}）" if why else "")))
+                note_unopened(unopened, "panels", f"顶栏 / {panel['name']}", why, diag)
                 p.press_escape(1)
                 continue
             panel_snap = wait_until(p, tag,
@@ -527,8 +600,10 @@ def main() -> int:
             if signature(panel_snap.text) == base_sig:
                 # 和功能区下拉同一口径：没打开的弹层不能记成一页。
                 # 记了就会变成"与根页同签名的一页"，页数看着齐、实际少一页。
-                unopened.append(("panels", f"顶栏 / {panel['name']}"
-                                           f"（点了没变化，签名仍等于根页 {base_sig[:12]}，{panel_snap.nodes} 节点）"))
+                note_unopened(unopened, "panels", f"顶栏 / {panel['name']}",
+                              f"点了没变化，签名仍等于根页 {base_sig[:12]}，{panel_snap.nodes} 节点",
+                              {"bucket": "click_no_layer", "nodes_before": base.nodes,
+                               "nodes_after": panel_snap.nodes})
                 p.press_escape(2)
                 continue
             row = record(p, t, tag, base_idx + j, panel["name"], panel["auto"] or panel["class"], "",
@@ -548,8 +623,8 @@ def main() -> int:
         # 账要平：found = captured + unopened + skipped。
         # unopened 是控件本身不弹层（事实），skipped 是我们没去看（预算），两者不能混。
         shut: dict[str, int] = {}
-        for kinds, _label in unopened:
-            shut[kinds] = shut.get(kinds, 0) + 1
+        for u in unopened:
+            shut[u["kind"]] = shut.get(u["kind"], 0) + 1
         skipped = {}
         for k, (found, got) in cover.items():
             rest = found - got - shut.get(k, 0)
@@ -586,7 +661,11 @@ def main() -> int:
             "coverage": {k: {"found": v[0], "captured": v[1], "unopened": shut.get(k, 0)}
                          for k, v in cover.items()},
             "partial": partial, "skipped": skipped,
-            "unopened": [f"{k}: {label}" for k, label in unopened],
+            # 人话给页面/文档看；字段给下一轮工具看。只存人话就没法跨轮比对
+            # "同一个入口是不是同一个原因"——那正是判断"偶发还是结构性"的唯一依据。
+            "unopened": [f"{u['kind']}: {u['label']}" + (f"（{u['why']}）" if u.get("why") else "")
+                         for u in unopened],
+            "unopened_detail": unopened,
             # 浮层没关干净：采到了但环境没恢复，后续点击的基线可能已经漂移
             "not_closed": not_closed,
             # 没回到首页：状态栏/顶栏那几页因此没采（而不是采错了）
@@ -601,6 +680,9 @@ def main() -> int:
             "pages": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows],
         }
         (out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
+        # 一行汇总，给人扫日志用：n 说明这轮丢了多少，buckets 说明是不是同一个原因。
+        # 没有这行时，判断"要不要重采"只能去翻 24 页的 md。
+        print(unopened_summary(unopened))
 
         def cov(name: str) -> str:
             found, got = cover[name]
@@ -613,9 +695,9 @@ def main() -> int:
               f"状态栏下拉 {cov('status_subs')}、顶栏面板 {cov('panels')}"
               + ("（**未采全**：" + "、".join(
                     [f"{k} 少 {v} 未采集" for k, v in skipped.items()]
-                    + [f"`{label}` 点击后无变化" for _k, label in unopened])
+                    + [f"`{u['label']}` 点击后无变化" for u in unopened])
                  + "——属未验证覆盖，不等于不存在）" if partial else "（已采全）"), "",
-              ("- 点了没反应的入口：" + "、".join(f"`{label}`" for _k, label in unopened)
+              ("- 点了没反应的入口：" + "、".join(f"`{u['label']}`" for u in unopened)
                + "（点击后结构无变化，未当作页面存储；仍计为未覆盖）") if unopened else "- 点了没反应的入口：无",
               ("- **浮层没关干净**：" + "、".join(f"`{x}`" for x in not_closed)
                + "（ESC 后没回到父页结构，后续入口的判据基线可能已漂移）")

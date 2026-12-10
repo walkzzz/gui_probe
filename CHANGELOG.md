@@ -9,6 +9,28 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.46] - 2026-12-10
+
+P37：采集丢一个入口，账本只留下一句人话。
+
+`绘制` 这类入口偶发点不开（0.1.36 修过一轮，仍会零星出现）。发生时 `index.json` 里只有一行 `ribbon_subs: 开始 / 绘制（点了没变化：…）`，`partial=true`，24 页资产作废，只能整轮重采。连续两轮出现同样一句，也分不出**是不是同一个原因**——而"重采会不会好"完全取决于这个区别：
+
+- 没点到（`click_miss`）：坐标/定位问题，重采大概还是错；
+- 层没开（`click_no_layer`）：判据太紧或真不弹层，重采没用，该改判据；
+- 树塌了（`tree_collapsed`）：WebView2 掉层，重采+抬前台能救；
+- 不在前台（`no_front`）：干扰，重采必好。
+
+同一句人话把四种事压成了一个字符串，于是每一轮都只能从零猜。
+
+- `click_node` 把每次点击的形态记成与产品层 junit 同格式的元组（`added/removed/changed/nodes/same_sig/front/blind`），失败时连同前后节点数挂到异常的 `diag` 属性上；消息本身仍然人读得懂，不用改。
+- `try_click` 返回三元组 `(ok, why, diag)`。九个调用点全部改成 `note_unopened(...)`，账本元素从 `(kind, label)` 二元组变成带字段的 dict。
+- `index.json` 新增 `unopened_detail`（`kind/label/why/bucket/nodes_before/nodes_after/front/attempts`）。`unopened` 仍保留原样的人话列表——`quality.py` 的 `sensor_trust` 和 `testpoints.py` 读的是它，不动下游。
+- 采集结束打一行 `PAGES_UNOPENED n=3 buckets=click_miss:2 locate_fail:1`，按原因排序而不是按入口。扫日志就能决定"重采还是改判据"。
+- 归因词典 `gpkit.page.unopened_bucket()`：有形态元组只认元组，没有才退回读消息。前四个名字与 `quality.py` 的 `BUCKET_*` 同名，契约测试守住（不许账本维护两套词）。
+
+边界说清楚：这一版**不承诺偶发不再发生**。它承诺的是下次真发生时，账本能立刻回答"是哪种"，以及"上一轮那个同名入口是不是同一个原因"。传感器先装，数据等真事件。
+
+契约测试 60 → 63。
 ## [0.1.45] - 2026-12-10
 
 P36：判据只躺在 references 里，等于没有。
