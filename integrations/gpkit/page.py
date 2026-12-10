@@ -99,6 +99,95 @@ def unopened_bucket(why: str, diag: dict | None = None) -> str:
     return "unknown"
 
 
+def recur_of(cur, prev) -> dict:
+    """把本轮与上一轮的 `unopened_detail` 对一遍：哪些是复发、哪些只是偶发。
+
+    判据只有两条，且**只比同名的入口**（不同入口的 bucket 相同不说明任何事）：
+
+    - 同名 + 同 bucket → `structural`：同一个原因连着两轮，重采不会有第二种结果；
+    - 同名 + 不同 bucket → `flaky`：现象一样原因不同，这才是"偶发"，重采有意义；
+    - 本轮有、上轮没有 → `new`；上轮有、本轮没有 → `gone`（自己好了，也是证据）。
+
+    为什么这件事必须做：0.1.46 只是把原因记下来了，但"要不要再花 20 分钟重采"这个
+    决定还悬着。同一原因复发时重采是最常见的错误动作——它不改变任何输入，只花时间。
+    `gone` 也不能丢：连续两轮都有、这轮没有，等于证明了"偶发"而不是"判据错"。
+    """
+    # 有没有上一轮账本，必须在过滤之前定下来：过滤之后空表和"没给"长得一样，
+    # 而这两件事的结论相反（"确实没复发" vs "根本没法判"）。
+    judged = prev is not None
+    cur = _norm_unopened(cur)
+    prev = _norm_unopened(prev)
+    byl = {}
+    for u in prev:
+        byl[u["label"]] = u
+    structural, flaky, new, legacy = [], [], [], []
+    seen = set()
+    for u in cur:
+        seen.add(u["label"])
+        old = byl.get(u["label"])
+        if not old:
+            new.append({"label": u["label"], "bucket": u.get("bucket", "unknown")})
+        elif old.get("legacy"):
+            # 上轮账本是 0.1.46 之前的格式，只有人话、没有 bucket。拿 unknown 去和
+            # 这轮比"是不是同一个原因"，比出来的结论是编的——所以只记"两轮都有"，
+            # 不判同因。少判一次，也不能判错一次。
+            legacy.append({"label": u["label"], "bucket": u.get("bucket", "unknown")})
+        elif old.get("bucket") == u.get("bucket") and u.get("bucket") != "unknown":
+            structural.append({"label": u["label"], "bucket": u.get("bucket", "unknown")})
+        elif old.get("bucket") == u.get("bucket"):
+            # 两边都是 unknown：名字一样、原因都不知道。说"同因复发"是编的。
+            legacy.append({"label": u["label"], "bucket": "unknown"})
+        else:
+            flaky.append({"label": u["label"], "bucket": u.get("bucket", "unknown"),
+                          "prev_bucket": old.get("bucket", "unknown")})
+    gone = [{"label": u["label"], "bucket": u.get("bucket", "unknown")}
+            for u in prev if u["label"] not in seen]
+    return {"structural": structural, "flaky": flaky, "new": new, "gone": gone,
+            "legacy": legacy, "judged": judged}
+
+
+def _norm_unopened(rows) -> list[dict]:
+    """把两种账本格式统一成 dict 列表。
+
+    0.1.45 及以前的 `unopened` 是字符串（`"kind: label（why）"`），0.1.46 起才是
+    `unopened_detail` 的 dict。只吃 dict 的代价当场就看到了：拿 `pages.bad8` 当上一轮，
+    里面有 1 条真丢了的人话记录，比对结果却是 `gone=0`——**看着像"上轮很干净"**，
+    这正是要防的那种假绿。旧账本要能读，读不懂的部分标 `legacy`，不许当空。
+    """
+    out: list[dict] = []
+    for u in rows or []:
+        if isinstance(u, dict):
+            if u.get("label"):
+                out.append(u)
+            continue
+        if not isinstance(u, str) or not u.strip():
+            continue
+        head, _, why = u.partition("（")
+        kind, _, label = head.partition(": ")
+        out.append({"kind": kind or "?", "label": (label or head).strip(),
+                    "why": why.rstrip("）").strip(), "bucket": "unknown", "legacy": True})
+    return out
+
+
+def recur_summary(rec: dict) -> str:
+    """一行判决：`PAGES_RECUR structural=1 flaky=0 new=0 gone=0`。
+
+    `judged=false` 单独写出来：没给上一轮账本时，"没有复发"和"没法判断"是两件事，
+    混成一个 0 就是假绿。给了账本但里面一条 `unopened` 都没有，是既能判、也确实没有。
+    """
+    if not (rec or {}).get("judged"):
+        return "PAGES_RECUR judged=false（没有上一轮账本，复发未知）"
+    s = ("PAGES_RECUR structural={0} flaky={1} new={2} gone={3}"
+         .format(len(rec.get("structural") or []), len(rec.get("flaky") or []),
+                 len(rec.get("new") or []), len(rec.get("gone") or [])))
+    lg = len(rec.get("legacy") or [])
+    if lg:
+        # 上一轮账本没有 bucket（0.1.46 之前）。同因无法判，必须写在同一条判决里，
+        # 否则读的人会以为"结构性复发 0"是查过了。
+        s += f" prev_legacy={lg}（上轮无 bucket，同因未判）"
+    return s
+
+
 def delta_signature(parent_text: str, child_text: str) -> str:
     """子页相对父页**新增**那部分的结构签名；没有新增返回空串。
 

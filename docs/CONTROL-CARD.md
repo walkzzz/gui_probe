@@ -28,7 +28,7 @@
 | R2 | 可靠性 | 并发互斥：同一时刻只有一条流水线在动被测程序 | `draft/.run.lock` → 锁在且 pid 活着 | `exit 2 runner-busy`，stale 锁自动接管 | dashboard |
 | R3 | 可靠性 | 不可逆动作护栏：清空前先留一份能恢复的旧资产 | `pages.bak` 是否存在 → 采集失败 | 保留 `.bak` + 打印恢复命令，只有采全才删 | dashboard |
 | R4 | 可靠性 | 不稳定率 f：**同一判据段内**同一条用例近 5 轮结果一致；f 按失败形态分解（`tree_collapsed`/`no_front`/`click_miss`/…） | `case-runs.jsonl` 同 epoch 段 → f ≥ 10%，或同段轮数 < 3（样本不足） | `SENSOR trust=false`：本轮 p 不作趋势基点，判词带主因桶 | dashboard |
-| R5 | 可靠性 | 覆盖边界：采到的导航分支 = 实际存在的分支；全局页必须在首页采 | `index.json` 五类 → 聚合进 `evidence.partial` | `EVIDENCE_FAIL reason=partial` → 门禁红 | loop |
+| R5 | 可靠性 | 覆盖边界：采到的导航分支 = 实际存在的分支；全局页必须在首页采；**同一个入口不连着两轮丢在同一个原因上** | `index.json` 五类 + `unopened_recur`（同名 bucket 比对）→ 聚合进 `evidence.partial` | `EVIDENCE_FAIL reason=partial` → 门禁红；`structural` 时把动作从"重采"改到"改档案/判据" | loop |
 | R6 | 可靠性 | MTTR τ：缺陷从发现到修复的天数 | `defects.json` → 无阈值 | **无** | dashboard |
 | G1 | 治理 | 缺陷归因：每条失败要么算产品、要么算测试系统 | `classify_kind` → 判不出 | `unclassified` + `QUALITY_TOP` 只排产品侧 | dashboard |
 | G2 | 治理 | 严重度：先看 blocker，不按出现顺序 | `targets/*.json` 的 `severity` 段 → 排序 | `QUALITY_TOP` 排序，**不影响放行** | dashboard |

@@ -186,7 +186,12 @@ try {
       Write-Output ("  capture 旧资产已移到 {0}（采集成功才删）" -f (Split-Path -Leaf $pagesBak))
     }
     # 1) 采页面（含子面板）：pages.py 自己 launch / close，异常也走 finally 收尾
-    $capOut = (& $python "$root\tools\pages.py" --target $Target --app $appArg --out $pagesDir --max-sub $MaxSub 2>&1 | Out-String)
+    # 带 --prev：上一轮的账本就在 pagesBak 里，让采集自己判"这次是不是又犯了同一个错"。
+    # 不给它，复发这个词就只能由人凭记忆断言——那正是 0.1.46 之前的状态。
+    $prevIdx = Join-Path $pagesBak "index.json"
+    $prevArg = @()
+    if (Test-Path -LiteralPath $prevIdx) { $prevArg = @("--prev", $prevIdx) }
+    $capOut = (& $python "$root\tools\pages.py" --target $Target --app $appArg --out $pagesDir --max-sub $MaxSub @prevArg 2>&1 | Out-String)
     if ($capOut -match "PAGES_REFUSED reason=(\S+)") {
       # 一个导航入口都没找到：这不是"产品只有一个页面"，是我们没看懂它的树。
       # 属工具/规则的故障（HARNESS），不是准入也不是准出——重试没用，得改 depth / nav 规则。
@@ -205,8 +210,8 @@ try {
     # 采集把"没打开"的入口逐条记进 index.json，但采集的 stdout 只有失败时才整段回显。
     # 传感器打出来的那一行如果没人转述，等于没装：判"重采还是改判据"的人只会看到
     # partial=true，看不到原因。这里把那一行原样转出来（0 条也转，绿的时候要能看见"0"）。
-    $unLine = ($capOut -split "`r?`n" | Where-Object { $_ -match "PAGES_UNOPENED" } | Select-Object -Last 1)
-    if ($unLine) { Write-Output ("  " + $unLine.Trim()) }
+    $unLine = ($capOut -split "`r?`n" | Where-Object { $_ -match "PAGES_(UNOPENED|RECUR)" } | Select-Object -Last 2)
+    foreach ($ln in $unLine) { Write-Output ("  " + $ln.Trim()) }
     if ($capOut -match "partial=true") {
       # 采不全不算失败（-MaxSub 是投递预算，不是准入条件），但必须留痕
       Write-Output "  capture partial=true（有导航分支未采集，测试点文档已标注覆盖边界）"

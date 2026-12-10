@@ -28,8 +28,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "integrations"))
 
 from gpkit.gp import Probe, ProbeError, model_nodes  # noqa: E402
-from gpkit.page import (body_of, delta_signature, signature, slugify, tip_candidates,  # noqa: E402
-                        unopened_bucket)
+from gpkit.page import (body_of, delta_signature, recur_of, recur_summary, signature,  # noqa: E402
+                        slugify, tip_candidates, unopened_bucket)
 from gpkit.target import load_target  # noqa: E402
 
 
@@ -356,6 +356,36 @@ def unopened_summary(book: list[dict]) -> str:
     return f"PAGES_UNOPENED n={len(book)} buckets={parts or '-'}"
 
 
+def _recur_md(rec: dict) -> str:
+    """把复发判决写成给人看的一行，并把"该怎么办"直接写上。
+
+    pages.md 是交付物，读它的人（包括几个月后的自己）要的是处置，不是数据。
+    同一个原因连着两轮还去重采，是这个栈最容易浪费 20 分钟的一种动作。
+    """
+    if not (rec or {}).get("judged"):
+        return "- **复发**：无上一轮账本，未判（不等于没复发）"
+    st, fk, gon = rec.get("structural") or [], rec.get("flaky") or [], rec.get("gone") or []
+    lg = rec.get("legacy") or []
+    if not (st or fk or gon or lg):
+        return "- 复发：无（本轮未丢入口，上轮也没有）"
+    out = []
+    if st:
+        out.append("**同一原因复发**：" + "、".join(f"`{x['label']}`（{x['bucket']}）" for x in st)
+                   + "——重采不会有第二种结果，去改 `targets/` 或判据")
+    if fk:
+        out.append("**偶发**（同入口不同原因）：" + "、".join(
+            f"`{x['label']}`（上轮 {x['prev_bucket']} → 这轮 {x['bucket']}）" for x in fk)
+                   + "——重采一次有意义")
+    if gon:
+        out.append("本轮好了：" + "、".join(f"`{x['label']}`" for x in gon)
+                   + "（上轮有问题，这轮正常，可当偶发证据）")
+    lg = rec.get("legacy") or []
+    if lg:
+        out.append("同因未判：" + "、".join(f"`{x['label']}`" for x in lg)
+                   + "（两轮都丢了这个入口，但有一轮没有 bucket——不许当成\"结构性\"）")
+    return "- " + "；".join(out)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", default="", help="目标档案名（targets/<name>.json），如 cad")
@@ -363,6 +393,8 @@ def main() -> int:
     ap.add_argument("--depth", type=int, default=0, help="覆盖档案里的控件树深度")
     ap.add_argument("--out", required=True, help="资产输出目录")
     ap.add_argument("--max-sub", type=int, default=2, help="每个标签页最多采几个功能区下拉；0=全部")
+    ap.add_argument("--prev", default="",
+                    help="上一轮的 index.json；给了才能判哪些是复发（structural），哪些只是偶发")
     ap.add_argument("--max-tips", type=int, default=0,
                     help="每页最多悬停几个图标按钮取提示文字；0=全部（默认），负数=不取")
     a = ap.parse_args()
@@ -381,6 +413,17 @@ def main() -> int:
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    # 上一轮账本：只读它一个字段（unopened_detail），用来回答"这次是不是又犯了同一个错"。
+    # 读不到不算失败——但必须在输出里写 judged=false，不许把"不知道"印成 0。
+    prev_detail, prev_src = None, ""
+    if a.prev:
+        pp = Path(a.prev)
+        try:
+            pj = json.loads(pp.read_text(encoding="utf-8"))
+            prev_detail = pj.get("unopened_detail") or []
+            prev_src = str(pp)
+        except (OSError, ValueError):
+            print(f"  prev 读不出来，复发判定跳过：{pp}")
     rows: list[dict] = []
     sigs: dict[str, str] = {}
     # 覆盖度账本：发现多少 ≠ 查了多少 ≠ 存下多少。只报最后一个数，就会把
@@ -649,6 +692,7 @@ def main() -> int:
                 suspect.append((par, top_n, len(kids)))
         partial = (bool(skipped) or bool(unopened) or bool(suspect) or bool(not_closed)
                    or bool(home_lost) or bool(wrong_ctx))
+        rec = recur_of(unopened, prev_detail)
         index = {
             "target": t.name, "app": t.app, "depth": t.depth, "env": t.env, "pid": p.pid,
             "identity": t.identity, "deny": t.nav.deny,
@@ -666,6 +710,10 @@ def main() -> int:
             "unopened": [f"{u['kind']}: {u['label']}" + (f"（{u['why']}）" if u.get("why") else "")
                          for u in unopened],
             "unopened_detail": unopened,
+            # 复发判决：structural=同一个入口同一个原因连着两轮（重采无用），
+            # flaky=同一个入口换了个原因（才是真偶发），gone=上轮有病这轮好了。
+            # prev 记下来，否则过几轮没人知道这个判决是拿哪份账本比的。
+            "unopened_recur": dict(rec, prev=prev_src),
             # 浮层没关干净：采到了但环境没恢复，后续点击的基线可能已经漂移
             "not_closed": not_closed,
             # 没回到首页：状态栏/顶栏那几页因此没采（而不是采错了）
@@ -683,6 +731,7 @@ def main() -> int:
         # 一行汇总，给人扫日志用：n 说明这轮丢了多少，buckets 说明是不是同一个原因。
         # 没有这行时，判断"要不要重采"只能去翻 24 页的 md。
         print(unopened_summary(unopened))
+        print(recur_summary(rec))
 
         def cov(name: str) -> str:
             found, got = cover[name]
@@ -711,6 +760,7 @@ def main() -> int:
               ("- **上下文不对**：" + "、".join(f"`{x}`" for x in wrong_ctx)
                + "（页采到了，但功能区身份不是首页——内容不可当该页的证据）")
               if wrong_ctx else "- 上下文不对：无",
+              _recur_md(rec),
               "",
               "| # | 页面 | 入口控件 | 节点 | 功能区 | 截图校验 | 截图 | 结构签名 |",
               "|---|---|---|---|---|---|---|---|"]

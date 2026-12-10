@@ -9,6 +9,36 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.47] - 2026-12-10
+
+P38：知道"是哪种"了，还是不知道"还犯不犯"。
+
+0.1.46 把每个丢掉的入口归了因（`click_miss` / `click_no_layer` / `tree_collapsed` / `no_front` …），但账本只活在当轮：`index.json` 每轮被覆盖，上一轮的原因没人比。于是"这次要不要重采"仍然靠记忆，而记忆最容易给出的答案是"再跑一遍试试"——同一原因复发时，重采不改变任何输入，只花 20 分钟。
+
+判据只有两条，且**只比同名的入口**：
+
+- 同名 + 同 bucket → `structural`：同一个原因连着两轮，重采不会有第二种结果，去改 `targets/` 或判据；
+- 同名 + 不同 bucket → `flaky`：现象一样原因不同，这才是偶发，重采有意义；
+- 上轮有、这轮没有 → `gone`：自己好了，这是"偶发"最硬的证据，不能丢。
+
+- `gpkit.page.recur_of(cur, prev)` 比两份 `unopened_detail`；`recur_summary()` 打一行 `PAGES_RECUR structural=… flaky=… new=… gone=…`。
+- 采集新增 `--prev`（上一轮的 `index.json`）。`test-product.ps1` 自动传 `pages.bak/index.json`——旧资产本来就在那儿，不额外造文件。
+- `index.json` 增 `unopened_recur`，并把 `prev` 路径记进去：过几轮要能回答"这个判决是拿哪份账本比的"。
+- `pages.md` 直接写处置：结构性复发标"重采不会有第二种结果"，偶发标"重采一次有意义"。
+- 三态不合并：`judged=false`（没给账本）/ `structural=0`（给了、确实没复发）/ `new=1`（这轮才出现）。把"没法判"印成 0 就是假绿。
+
+契约测试 63 → 66。
+
+**当场抓到一次自己的假绿**：写完拿真实历史账本试，`pages.bad8` 里有 1 条真丢了的人话记录，比对结果是 `gone=0`——因为 0.1.46 之前的 `unopened` 是字符串、不是 dict，被当成空读掉了。看着像"上轮很干净"，正是这一版要防的那种假绿。
+
+- `_norm_unopened()` 读两种格式：字符串按 `"kind: label（why）"` 拆回 dict，标 `legacy=True`。
+- `legacy` 只参与 `gone` 与"两轮都有"，**不参与 structural/flaky**：上轮没有 bucket，硬判"同一个原因"是编的。两边都是 `unknown` 时同样不判（`prev_legacy=N` 写在同一条判决里）。
+- 复测真实 `pages.bad` / `pages.bad3` / `pages.bad8`：`gone=0` / `gone=2` / `gone=1`，与当年实际丢的入口一一对上。
+
+契约测试 66 → 68。
+
+边界：`recur_of` 只看**相邻两轮**，看不出"隔一轮又犯"（需要保留多轮 `unopened_detail` 才能做，`draft/` 现在只留上一轮）。这条写在这里，不写进"已解决"。
+
 ## [0.1.46] - 2026-12-10
 
 P37：采集丢一个入口，账本只留下一句人话。

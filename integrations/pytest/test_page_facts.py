@@ -80,3 +80,57 @@ def test_unopened_bucket_names_match_quality_vocabulary():
     """归因名必须和 quality.py 的失败分桶同名，否则账本要维护两套词。"""
     from tools.quality import BUCKET_OWNER  # noqa: WPS433
     assert {"click_miss", "click_no_layer", "tree_collapsed", "no_front"} <= set(BUCKET_OWNER)
+
+
+def _u(label, bucket):
+    return {"kind": "ribbon_subs", "label": label, "bucket": bucket}
+
+
+def test_recur_of_separates_structural_from_flaky():
+    """同一入口同一原因 = 复发（重采无用）；同一入口换原因 = 偶发（重采有意义）。"""
+    from gpkit.page import recur_of
+    rec = recur_of([_u("开始 / 绘制", "click_miss"), _u("顶栏 / 搜索", "no_front")],
+                   [_u("开始 / 绘制", "click_miss"), _u("顶栏 / 搜索", "locate_fail")])
+    assert [x["label"] for x in rec["structural"]] == ["开始 / 绘制"]
+    assert [x["label"] for x in rec["flaky"]] == ["顶栏 / 搜索"]
+    assert rec["flaky"][0]["prev_bucket"] == "locate_fail"
+
+
+def test_recur_of_cross_label_same_bucket_is_not_structural():
+    """不同的入口碰巧同一个原因，不构成复发——比的是"这个入口"，不是"这个原因"。"""
+    from gpkit.page import recur_of
+    rec = recur_of([_u("开始 / 阵列", "click_miss")], [_u("开始 / 绘制", "click_miss")])
+    assert rec["structural"] == []
+    assert [x["label"] for x in rec["new"]] == ["开始 / 阵列"]
+    assert [x["label"] for x in rec["gone"]] == ["开始 / 绘制"]
+
+
+def test_recur_summary_distinguishes_unknown_from_zero():
+    """没给上一轮账本 ≠ 没有复发。混成 0 就是假绿，所以必须单独一个词。"""
+    from gpkit.page import recur_of, recur_summary
+    unknown = recur_summary(recur_of([_u("A", "click_miss")], None))
+    empty = recur_summary(recur_of([_u("A", "click_miss")], []))
+    assert "judged=false" in unknown
+    assert "judged=false" not in empty and "new=1" in empty
+    clean = recur_summary(recur_of([], []))
+    assert "structural=0" in clean and "judged" not in clean
+
+
+def test_recur_of_reads_legacy_string_ledger():
+    """0.1.45 及以前的账本是字符串。当空读，会把"上轮丢了 2 个"读成"上轮很干净"。"""
+    from gpkit.page import recur_of, recur_summary
+    prev = ["ribbon_subs: 开始 / 绘制（点了没变化：绘制（nodes 155→155，节点数与签名都没变））",
+            "panels: 顶栏 / 搜索命令（点了没变化，签名仍等于根页 c51e0b235145，155 节点）"]
+    rec = recur_of([], prev)
+    assert rec["judged"] is True
+    assert [x["label"] for x in rec["gone"]] == ["开始 / 绘制", "顶栏 / 搜索命令"]
+    assert "gone=2" in recur_summary(rec)
+
+
+def test_recur_of_never_calls_unknown_bucket_structural():
+    """两轮同名但都没有 bucket：只能说"都丢了"，不能说"同一个原因"。"""
+    from gpkit.page import recur_of, recur_summary
+    rec = recur_of([_u("开始 / 绘制", "unknown")], ["ribbon_subs: 开始 / 绘制（点了没反应）"])
+    assert rec["structural"] == []
+    assert [x["label"] for x in rec["legacy"]] == ["开始 / 绘制"]
+    assert "prev_legacy=1" in recur_summary(rec)
