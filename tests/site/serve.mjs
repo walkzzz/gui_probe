@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..", "..");
 const site = path.join(root, "site");
-const PORT = process.env.PORT || "8788";
+const PORT = process.env.SITE_PORT || process.env.PORT || "8788";
 
 // Windows 上是 python，GitHub 的 ubuntu runner 只有 python3
 const PY = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");

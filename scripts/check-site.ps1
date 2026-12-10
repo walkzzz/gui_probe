@@ -27,13 +27,54 @@ Write-Output ("node {0} / npm {1}" -f (& node -v), (& npm -v))
 
 # 端口上还挂着上一轮的静态服务时，Playwright 会测到旧页面（甚至假通过）。
 # 不复用已有服务是配置层的保证，这里再把"端口被占"这件事说清楚，别让人对着假红改半天。
-$busy = @(Get-NetTCPConnection -LocalPort 8788 -State Listen -ErrorAction SilentlyContinue)
-if ($busy.Count -gt 0) {
-  $pids = ($busy | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique) -join ","
-  Write-Output "GATE_FAIL site: 端口 8788 已被 pid=$pids 占用（多半是上一轮残留的静态服务，会测到旧页面）"
-  Write-Output "  先 Stop-Process -Id $pids -Force，再重跑"
+#
+# 但"端口被占"和"端口根本不能绑"是两件事，处置完全不同：
+#   - 有人 LISTEN 在这个端口 → 上一轮残留，测的会是旧页面，必须失败并让人杀掉；
+#   - 系统把这个号段保留了（`netsh int ipv4 show excludedportrange`，
+#     本机 8711-8810 就是被 Hyper-V/WinNAT 抓走的动态段）→ 绑上去报 WinError 10013，
+#     谁都没占着，换一个号就行。把它读成"页面坏了"，就是拿环境事故去改页面代码。
+# 0.1.47 实测踩到：8788 落进了保留段，site 门禁红了两次，页面用例一条都没跑，报告还是旧的。
+function Test-PortBindable([int]$Port) {
+  $l = $null
+  try {
+    $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Port)
+    $l.Start()
+    return $true
+  } catch {
+    return $false
+  } finally {
+    if ($l) { try { $l.Stop() } catch { } }
+  }
+}
+
+function Get-PortOwner([int]$Port) {
+  return @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+}
+
+$port = 0
+$requested = if ($env:SITE_PORT) { [int]$env:SITE_PORT } else { 8788 }
+$candidates = @($requested) + (8811..8870) + (9102..9160)
+foreach ($c in $candidates) {
+  $busy = Get-PortOwner $c
+  if ($busy.Count -gt 0) {
+    if ($c -eq $requested) {
+      $pids = ($busy | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique) -join ","
+      Write-Output "GATE_FAIL site: 端口 $c 已被 pid=$pids 占用（多半是上一轮残留的静态服务，会测到旧页面）"
+      Write-Output "  先 Stop-Process -Id $pids -Force，再重跑"
+      exit 5
+    }
+    continue
+  }
+  if (Test-PortBindable $c) { $port = $c; break }
+}
+if ($port -eq 0) {
+  Write-Output "GATE_FAIL site: 候选端口全部不可绑（系统保留段 + 已占用），看 netsh int ipv4 show excludedportrange protocol=tcp"
   exit 5
 }
+if ($port -ne $requested) {
+  Write-Output "  site port=$port（$requested 不可绑：被系统保留段或占用挡住，换号继续——这不是页面问题）"
+}
+$env:SITE_PORT = "$port"
 
 if (-not (Test-Path "node_modules")) {
   Write-Output "npm ci（首次安装页面测试依赖）..."
