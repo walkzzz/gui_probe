@@ -21,6 +21,8 @@
 #   2  PRODUCT_REFUSED 用户自己的实例在跑，本次不动它 —— 等人
 #   3  ADMIT_FAIL     准入失败：python / 档案 / exe / 页面资产缺 —— 修环境后重跑
 #   4  HARNESS_FAIL   测试系统自身故障：采集崩、生成器崩、报告没写、树看不懂 —— 报工具 bug
+#   6  CAPTURE_REFUSED 采集前拒采：已有账本里同一入口同一原因已犯过，重采不改变输入
+#                    —— 该改档案/判据，不重试；真要重采加 -ForceRecapture
 # 判据：环境问题不该被读成"产品质量差"（会被当成偶发重试掉），工具故障也不该被读成"环境没备好"。
 # 产物：draft/integrations/<t>/pages（资产）、docs/plans/<t>-pages.md（测试点）、
 #       integrations/products/<t>/test_<t>_pages.py（套件）、draft/reports/<t>-*.xml/html
@@ -31,6 +33,7 @@ param(
   [switch]$SkipCapture,
   [switch]$List,
   [switch]$KillForeign,
+  [switch]$ForceRecapture,
   [int]$MaxSub = 2
 )
 
@@ -207,11 +210,26 @@ try {
     # 不给它，复发这个词就只能由人凭记忆断言——那正是 0.1.46 之前的状态。
     $prevIdx = Join-Path $pagesBak "index.json"
     $prevArg = @()
-    if (Test-Path -LiteralPath $prevIdx) { $prevArg = @("--prev", $prevIdx) }
+    if (Test-Path -LiteralPath $prevIdx) { $prevArg = @("--prev", $prevIdx, "--precheck", $prevIdx) }
     if ((Test-Path -LiteralPath $histDir) -and (Get-ChildItem -LiteralPath $histDir -Filter "ledger-*.json" | Select-Object -First 1)) {
       $prevArg += @("--hist", $histDir)
     }
+    if ($ForceRecapture) { $prevArg += @("--force") }
     $capOut = (& $python "$root\tools\pages.py" --target $Target --app $appArg --out $pagesDir --max-sub $MaxSub @prevArg 2>&1 | Out-String)
+    $preLine = ($capOut -split "`r?`n" | Where-Object { $_ -match "PAGES_PRECHECK" } | Select-Object -First 1)
+    if ($preLine) { Write-Output ("  " + $preLine.Trim()) }
+    if ($capOut -match "PAGES_PRECHECK_STOP") {
+      # 采集前的拒采：已有账本里同一个入口同一个原因已经犯过，重采不改变输入。
+      # 这不是环境故障、也不是产品失败——是"这次动作本来就不该做"，所以要一个单独的
+      # 结论名，别混进 HARNESS_FAIL（那会把人引去查树，而该改的是档案或判据）。
+      $stopLine = ($capOut -split "`r?`n" | Where-Object { $_ -match "PAGES_PRECHECK_STOP" } | Select-Object -First 1)
+      Write-Output ("CAPTURE_REFUSED target={0} reason=recapture-useless" -f $Target)
+      Write-Output ("  " + $stopLine.Trim())
+      Write-Output "  要重采：加 -ForceRecapture（重采同一个原因只会再花一次时间）"
+      Move-Item -LiteralPath $pagesBak -Destination $pagesDir -Force
+      Write-Output ("  旧资产已恢复：{0}" -f $pagesDir)
+      exit 6
+    }
     if ($capOut -match "PAGES_REFUSED reason=(\S+)") {
       # 一个导航入口都没找到：这不是"产品只有一个页面"，是我们没看懂它的树。
       # 属工具/规则的故障（HARNESS），不是准入也不是准出——重试没用，得改 depth / nav 规则。

@@ -9,7 +9,22 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
-## [0.1.48] - 2026-12-10
+## [0.1.49] - 2026-12-11
+
+P40：判决发生在动作之后，等于没有判决。
+
+`structural` / `chronic` 是"重采没用"的结论，可它们都是**采完** 25 分钟才算出来的。判据再准，那 25 分钟也已经花掉了——反馈的延迟大于被控对象的动作周期，这个回路本来就不该叫闭环。所以这一版把判决挪到动作之前：拿**已有的**账本，在启动被测程序之前先算一次"这次再采值不值"。
+
+- `gpkit.page.precheck_of(ledgers, window=4)`：从新到旧读账本，`ledgers[0]` 是最近一轮。已有账本里同入口同 `bucket` 已经犯过（`structural` 或 `chronic`）→ `verdict=refuse`；同入口换了原因 → `ok`（真偶发，重采有意义）；没有账本 → `unknown`（不许当"可以随便采"）。
+- `tools/pages.py` 新增 `--precheck <index.json>` 与 `--force`：拒采时打 `PAGES_PRECHECK verdict=refuse`、逐条 `PRE_STRUCTURAL <入口> bucket=<原因>`、再一行 `PAGES_PRECHECK_STOP`，**以退出码 6 返回，不启动被测程序**。加 `--force` 则打 `PAGES_PRECHECK_FORCED` 放行，并写明"采完照样是同一个结论"。
+- `test-product.ps1` 新增 `-ForceRecapture`，并把拒采翻译成独立结论 `CAPTURE_REFUSED reason=recapture-useless`（退出码 6），同时把旧资产挪回去。**不并进 `HARNESS_FAIL`**：那会把人引去查控件树，而该改的是档案或判据。
+- `PAGES_PRECHECK` 一律转述到日志（含 `ledgers=N`）。只有一轮账本时它写的是"没得比"，不是"没复发"。
+
+该版实测（不启动被测程序，三条路径各走一遍）：无账本 → `verdict=unknown`、放行；同因复发 → `rc=6`，`PAGES_PRECHECK_STOP` 拦在启动之前；`--force` → `PAGES_PRECHECK_FORCED` 放行（用一个不存在的 exe 让它立刻失败，证明闸门确实让开，而不必真等 25 分钟）。契约测试 73 → 78。
+
+诚实边界：`--force` 之后"照样采完"这一段没有真跑过，只验到"闸门让开"；`precheck` 的拒绝也只由构造账本触发过，本机还没有真实的同因复发事件。它挡住的是"我知道它是老问题，还要再跑一遍"这个动作，不是"偶发"。
+
+## [0.1.48] - 2026-12-11
 
 P39：微分够了，缺积分——"隔一轮又犯"也是复发。
 

@@ -146,6 +146,50 @@ def recur_of(cur, prev) -> dict:
             "legacy": legacy, "judged": judged}
 
 
+def precheck_of(ledgers, window: int = 4) -> dict:
+    """采集**开始之前**先算一遍：这次再采，值不值。
+
+    `recur_of` / `recur_window_of` 都是事后判：等 25 分钟采完才说"重采不会有第二种
+    结果"。可那 25 分钟已经花掉了，判据再准也没改变任何动作——按控制论的说法，
+    反馈的延迟大于被控对象的动作周期，这个回路就是不稳定的。
+
+    所以判决要挪到动作之前：拿**已有的**账本（最近一轮 + 更早几轮）先算一次。
+    已有账本里已经是同因复发（`structural` 或 `chronic`），那么这次重采不改变任何
+    输入，默认应当拒绝，并把动作改到"改档案/判据"。要越过必须显式说明（`force`），
+    越过这件事本身也留记录。
+
+    参数 `ledgers`：从新到旧的账本行列表，`ledgers[0]` 是最近一轮。
+    """
+    ls = [x for x in (ledgers or []) if x is not None]
+    if not ls:
+        # 一轮账本都没有：无从判断。返回 unknown，不许当"可以随便采"。
+        return {"verdict": "unknown", "structural": [], "chronic": [], "judged": False,
+                "ledgers": 0, "why": "没有账本，无法判上次是不是同因复发"}
+    rec = recur_window_of(ls[0], ls[1:1 + max(0, window - 1)] if len(ls) > 1 else [], window)
+    st, ch = rec.get("structural") or [], rec.get("chronic") or []
+    verdict = "refuse" if (st or ch) else "ok"
+    return {"verdict": verdict, "structural": st, "chronic": ch,
+            "judged": bool(rec.get("judged")), "ledgers": len(ls),
+            "why": "" if verdict == "ok" else "同一个入口同一个原因已经犯过，重采不改变输入"}
+
+
+def precheck_summary(pre: dict) -> str:
+    """一行：`PAGES_PRECHECK verdict=refuse structural=1 chronic=0 ledgers=3`。
+
+    `ledgers` 必须打出来：只有 1 轮账本时 `verdict=ok` 是"没得比"，不是"查过没事"。
+    """
+    pre = pre or {}
+    v = pre.get("verdict") or "unknown"
+    s = ("PAGES_PRECHECK verdict={0} structural={1} chronic={2} ledgers={3}"
+         .format(v, len(pre.get("structural") or []), len(pre.get("chronic") or []),
+                 pre.get("ledgers") or 0))
+    if v == "unknown":
+        s += "（没有账本，这一条不构成结论）"
+    elif (pre.get("ledgers") or 0) < 2:
+        s += "（只有一轮账本，'没复发'是没得比，不是查过）"
+    return s
+
+
 def _norm_unopened(rows) -> list[dict]:
     """把两种账本格式统一成 dict 列表。
 

@@ -186,3 +186,45 @@ def test_recur_summary_says_chronic_unknown_without_history():
     s = recur_summary(rec)
     assert "chronic=?" in s and "hist=0" in s
     assert "chronic=0" not in s
+
+
+def test_precheck_of_without_ledger_is_unknown_not_ok():
+    """一轮账本都没有时，不能给出"可以采"的结论——那是"没查"冒充"查过没事"。"""
+    from gpkit.page import precheck_of, precheck_summary
+    pre = precheck_of([])
+    assert pre["verdict"] == "unknown" and pre["judged"] is False
+    assert "verdict=unknown" in precheck_summary(pre)
+
+
+def test_precheck_of_single_ledger_is_no_comparison():
+    """只有一轮账本 → 没得比。verdict 可以放行，但必须说清"没得比"，不许当"没复发"。"""
+    from gpkit.page import precheck_of, precheck_summary
+    pre = precheck_of([[_u("开始 / 绘制", "click_miss")]])
+    assert pre["verdict"] == "ok" and pre["judged"] is False
+    assert "没得比" in precheck_summary(pre)
+
+
+def test_precheck_refuses_when_same_cause_already_recurred():
+    """已有账本里同入口同 bucket 犯过两次：再采一次不改变任何输入，默认拒采。"""
+    from gpkit.page import precheck_of, precheck_summary
+    pre = precheck_of([[_u("开始 / 绘制", "click_miss")], [_u("开始 / 绘制", "click_miss")]])
+    assert pre["verdict"] == "refuse"
+    assert [x["label"] for x in pre["structural"]] == ["开始 / 绘制"]
+    assert "verdict=refuse" in precheck_summary(pre)
+
+
+def test_precheck_refuses_on_chronic_every_other_round():
+    """相邻两轮不同因、更早一轮同因：事后判 chronic，事前也要拒采。"""
+    from gpkit.page import precheck_of
+    pre = precheck_of([[_u("开始 / 绘制", "click_miss")],
+                       [_u("开始 / 绘制", "click_no_layer")],
+                       [_u("开始 / 绘制", "click_miss")]])
+    assert pre["verdict"] == "refuse"
+    assert [x["label"] for x in pre["chronic"]] == ["开始 / 绘制"]
+
+
+def test_precheck_allows_when_cause_differs():
+    """同入口但换了原因（真偶发）：重采有意义，不该拒。"""
+    from gpkit.page import precheck_of
+    pre = precheck_of([[_u("开始 / 绘制", "no_front")], [_u("开始 / 绘制", "click_miss")]])
+    assert pre["verdict"] == "ok"

@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT / "integrations"))
 
 from gpkit.gp import Probe, ProbeError, model_nodes  # noqa: E402
 from gpkit.page import (body_of, delta_signature, recur_of, recur_summary,  # noqa: E402
-                        ledger_rows, recur_window_of, signature, slugify, tip_candidates,
+                        ledger_rows, precheck_of, precheck_summary, recur_window_of, signature, slugify, tip_candidates,
                         unopened_bucket)
 from gpkit.target import load_target  # noqa: E402
 
@@ -408,6 +408,10 @@ def main() -> int:
                     help="复发窗口：共看几轮（含本轮）。默认 4")
     ap.add_argument("--max-tips", type=int, default=0,
                     help="每页最多悬停几个图标按钮取提示文字；0=全部（默认），负数=不取")
+    ap.add_argument("--precheck", default="",
+                    help="采集前先拿已有账本判「这次再采值不值」；给最近一轮的 index.json")
+    ap.add_argument("--force", action="store_true",
+                    help="越过 precheck 的拒绝（同因复发时仍要重采）；越过会写进输出")
     a = ap.parse_args()
 
     if not a.target:
@@ -424,6 +428,32 @@ def main() -> int:
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
+    # 采集前的前馈闸：拿**已有**账本先判这次值不值。放在启动被测程序之前——原来的
+    # recur 判决要等 25 分钟采完才出，那时"重采"这个错误动作已经发生过了。
+    if a.precheck:
+        pc_path = Path(a.precheck)
+        pcl: list[list] = []
+        try:
+            pcl.append(ledger_rows(json.loads(pc_path.read_text(encoding="utf-8"))))
+        except (OSError, ValueError):
+            print(f"  precheck 账本读不出来，跳过：{pc_path}")
+        if a.hist and Path(a.hist).is_dir():
+            for f in sorted(Path(a.hist).glob("*.json"),
+                            key=lambda q: q.stat().st_mtime, reverse=True)[:max(0, a.window - 1)]:
+                try:
+                    pcl.append(ledger_rows(json.loads(f.read_text(encoding="utf-8"))))
+                except (OSError, ValueError):
+                    print(f"  precheck 历史账本读不出来，跳过：{f}")
+        pre = precheck_of(pcl, a.window)
+        print(precheck_summary(pre))
+        if pre["verdict"] == "refuse":
+            for x in (pre["structural"] or []) + (pre["chronic"] or []):
+                print(f"  PRE_STRUCTURAL {x['label']} bucket={x['bucket']}")
+            if not a.force:
+                print("PAGES_PRECHECK_STOP " + pre["why"] + "；先改 targets/ 或判据，"
+                      "确要重采加 --force（重采同一个原因只会再花一次时间）")
+                return 6
+            print("PAGES_PRECHECK_FORCED 已越过同因复发的拒绝，照样采——这次采完照样是同一个结论")
     # 上一轮账本：只读它一个字段（unopened_detail），用来回答"这次是不是又犯了同一个错"。
     # 读不到不算失败——但必须在输出里写 judged=false，不许把"不知道"印成 0。
     prev_detail, prev_src = None, ""
