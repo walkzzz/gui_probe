@@ -233,7 +233,15 @@ try {
       # 而是"环境里有东西挡着"。单独一个结论，别让人去翻树。
       Write-Output ("CAPTURE_BLOCKED target={0} reason={1} blocker={2}" -f $Target, $Matches[1], $Matches[2])
       Write-Output ("  挡住 SUT 的窗口：{0}（关掉/答掉再重采；系统授权弹窗答一次永久生效）" -f $Matches[2])
-      Write-Output ("  旧资产未删：{0}（恢复：Move-Item '{0}' '{1}' -Force）" -f $pagesBak, $pagesDir)
+      # 拒采和"被挡住"是同一类：这次动作不该发生，旧资产要放回去，别留在半截上。
+      if ((Test-Path -LiteralPath $pagesDir) -and -not (Test-Path -LiteralPath (Join-Path $pagesDir 'index.json'))) {
+        Remove-Item -LiteralPath $pagesDir -Recurse -Force
+      }
+      if (Test-Path -LiteralPath $pagesBak) {
+        if (Test-Path -LiteralPath $pagesDir) { Remove-Item -LiteralPath $pagesDir -Recurse -Force }
+        Move-Item -LiteralPath $pagesBak -Destination $pagesDir -Force
+      }
+      Write-Output ("  旧资产已恢复：{0}" -f $pagesDir)
       exit 7
     }
     if ($capOut -match "PAGES_REFUSED reason=(\S+)") {
