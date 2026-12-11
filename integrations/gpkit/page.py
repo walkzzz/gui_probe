@@ -146,6 +146,55 @@ def recur_of(cur, prev) -> dict:
             "legacy": legacy, "judged": judged}
 
 
+def page_key(row) -> tuple:
+    """页面的二级身份：有增量签名就用（父页, 增量），否则退回整树签名。
+
+    为什么不能只用整树签名：根页与"开始"标签页是同一页（`dedup` 已经指向对方），
+    整树签名一模一样，于是"页面种数"在 24/23 之间跳；反过来，同一个父页下 5 个
+    结构相同的下拉，整树签名也一模一样，可它们是 5 个不同的页。**同一个键既会
+    多算又会少算**，那它就不是身份。
+    """
+    d = (row.get("delta_signature") or "").strip()
+    if d:
+        return ("d", row.get("parent") or "", d)
+    return ("s", row.get("signature") or "")
+
+
+def collision_report(rows) -> dict:
+    """按 `page_key` 归类，把"重复"拆成两种：预期内的一页、以及真分不开的两页。
+
+    - `expected`：同组里有 `dedup` 指回组内的页——它们本来就是同一页（标签页与根页），
+      多算一个只会让种数抖动，不影响覆盖判断；
+    - `collide`：组内没有任何 dedup 关系，键却完全相同——这是**判据分不开两个不同的页**，
+      必须报出来，因为它会让"覆盖"看起来比实际更全（两页算一页，或反过来）。
+    """
+    groups: dict = {}
+    for r in rows or []:
+        groups.setdefault(page_key(r), []).append(r)
+    expected, collide = [], []
+    for k, g in groups.items():
+        if len(g) < 2:
+            continue
+        slugs = [x.get("slug") for x in g]
+        linked = any((x.get("dedup") in slugs) for x in g)
+        (expected if linked else collide).append(slugs)
+    sigs = {(r.get("signature") or "") for r in rows or []}
+    return {"pages": len(rows or []), "keys": len(groups), "sig_uniq": len(sigs),
+            "expected": expected, "collide": collide}
+
+
+def collision_summary(rep: dict) -> str:
+    """一行：`PAGES_UNIQUE pages=24 key=23 sig=17 collide=0 expected=1`。
+
+    三个数放一起是因为它们回答不同的事：`pages` 是采了几个入口，`key` 是能分开几页，
+    `sig` 是整树签名能分开几页。只报一个，读的人会以为它等于"产品有几页"。
+    """
+    rep = rep or {}
+    return ("PAGES_UNIQUE pages={0} key={1} sig={2} collide={3} expected={4}"
+            .format(rep.get("pages") or 0, rep.get("keys") or 0, rep.get("sig_uniq") or 0,
+                    len(rep.get("collide") or []), len(rep.get("expected") or [])))
+
+
 def precheck_of(ledgers, window: int = 4) -> dict:
     """采集**开始之前**先算一遍：这次再采，值不值。
 

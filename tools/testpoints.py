@@ -197,7 +197,21 @@ def render_md(app: str, pages: list[dict], points: list[dict], plan_path: Path |
             gap.append(f"{p['name']} 只采到 {p['nodes']} 个节点，可能是无障碍树没建完")
     dup = [p for p in pages if p["dedup"]]
     if dup:
-        gap.append(f"{len(dup)} 页与其它页结构签名重复，需要人工确认是否真的同一页")
+        # "需要人工确认"不是判据。用二级键（父页 + 增量签名）判一次：同组里有 dedup
+        # 关系的就是同一页，没有的真分不开——后者才是缺口，前者只是同一页被数了两次。
+        try:
+            from gpkit.page import collision_report  # noqa: E402
+            rep = collision_report(pages)
+        except Exception:  # pragma: no cover - 老账本没有 delta 字段时的退路
+            rep = None
+        if rep and rep.get("collide"):
+            slugs = "、".join("/".join(g) for g in rep["collide"])
+            gap.append(f"{len(rep['collide'])} 组页面判据分不开（父页与增量签名都相同）：{slugs}")
+        if rep and rep.get("expected"):
+            n = sum(len(g) - 1 for g in rep["expected"])
+            gap.append(f"{n} 页与别的入口是同一页（dedup 已指向对方），不重复计覆盖")
+        elif not rep:
+            gap.append(f"{len(dup)} 页的签名与别的页相同，未判是否同一页")
     gap.append("对话框（新建图形/打开/保存）不在自动用例里：会弹系统窗口，挡住后续用例的窗口绑定")
     gap.append("画布（Document）只有坐标没有语义，几何正确性要靠 tools/draw.py 的像素 diff 单独验")
     lines += [f"- {g}" for g in gap]

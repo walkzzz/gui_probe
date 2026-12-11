@@ -29,7 +29,8 @@ sys.path.insert(0, str(ROOT / "integrations"))
 
 from gpkit.gp import Probe, ProbeError, model_nodes  # noqa: E402
 from gpkit.page import (body_of, delta_signature, recur_of, recur_summary,  # noqa: E402
-                        ledger_rows, precheck_of, precheck_summary, recur_window_of, signature, slugify, tip_candidates,
+                        collision_report, collision_summary, ledger_rows, precheck_of, precheck_summary,
+                        recur_window_of, signature, slugify, tip_candidates,
                         unopened_bucket)
 from gpkit.target import load_target  # noqa: E402
 
@@ -746,8 +747,12 @@ def main() -> int:
             _top_sig, top_n = Counter(_sig_of(k) for k in kids).most_common(1)[0]
             if top_n >= 3 and top_n / len(kids) >= 0.6:
                 suspect.append((par, top_n, len(kids)))
+        # 页面种数：整树签名既会把同一页数成两页（根页与"开始"标签页），也会把不同页
+        # 并成一页（结构相同的下拉）。所以另算一次二级键，并把"真分不开的组"当成缺口
+        # ——它会让覆盖率看起来比实际更全，这比少报一页更危险。
+        uniq_rep = collision_report(rows)
         partial = (bool(skipped) or bool(unopened) or bool(suspect) or bool(not_closed)
-                   or bool(home_lost) or bool(wrong_ctx))
+                   or bool(home_lost) or bool(wrong_ctx) or bool(uniq_rep["collide"]))
         rec = recur_window_of(unopened, prev_ledgers, a.window)
         index = {
             "target": t.name, "app": t.app, "depth": t.depth, "env": t.env, "pid": p.pid,
@@ -778,6 +783,8 @@ def main() -> int:
             "wrong_ctx": wrong_ctx,
             # 可疑：这些页记下来了，但同一父页下大多长得一模一样，先别当"已覆盖"
             "suspect": [{"parent": par, "same_sig": n, "of": total} for par, n, total in suspect],
+            # 页面种数的三种口径：采了几个入口 / 二级键能分开几页 / 整树签名能分开几页。
+            "unique": uniq_rep,
             # 图标按钮的提示文字按页存：页面资产里"这个按钮是什么"从此有出处，
             # 不是靠人猜图标形状。none 表示悬停了但确实不弹气泡（事实，不是漏采）。
             "tips": tips_of,
@@ -786,6 +793,7 @@ def main() -> int:
         (out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
         # 一行汇总，给人扫日志用：n 说明这轮丢了多少，buckets 说明是不是同一个原因。
         # 没有这行时，判断"要不要重采"只能去翻 24 页的 md。
+        print(collision_summary(uniq_rep))
         print(unopened_summary(unopened))
         print(recur_summary(rec))
 

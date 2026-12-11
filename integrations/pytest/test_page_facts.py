@@ -228,3 +228,50 @@ def test_precheck_allows_when_cause_differs():
     from gpkit.page import precheck_of
     pre = precheck_of([[_u("开始 / 绘制", "no_front")], [_u("开始 / 绘制", "click_miss")]])
     assert pre["verdict"] == "ok"
+
+
+def test_page_key_prefers_delta_then_signature():
+    """有增量签名就按（父页, 增量）认页，没有才退回整树签名。"""
+    from gpkit.page import page_key
+    assert page_key({"parent": "01_rbtab-home", "delta_signature": "abc", "signature": "x"}) == ("d", "01_rbtab-home", "abc")
+    assert page_key({"parent": "", "delta_signature": "", "signature": "x"}) == ("s", "x")
+
+
+def test_collision_report_expected_when_dedup_links_them():
+    """根页与"开始"标签页是同一页（dedup 指回对方）：算一处预期重复，不算缺口。"""
+    from gpkit.page import collision_report
+    rows = [{"slug": "00_root", "signature": "c51e", "delta_signature": "", "dedup": None, "parent": ""},
+            {"slug": "01_rbtab-home", "signature": "c51e", "delta_signature": "", "dedup": "00_root", "parent": ""}]
+    rep = collision_report(rows)
+    assert rep["expected"] == [["00_root", "01_rbtab-home"]]
+    assert rep["collide"] == []
+    assert rep["keys"] == 1 and rep["sig_uniq"] == 1
+
+
+def test_collision_report_separates_pages_by_delta():
+    """同一个父页下结构相同的下拉：整树签名一样，但增量签名不同 → 分得开，不算撞车。"""
+    from gpkit.page import collision_report
+    rows = [{"slug": "s1", "signature": "e1d7", "delta_signature": "d1", "dedup": None, "parent": "home"},
+            {"slug": "s2", "signature": "e1d7", "delta_signature": "d2", "dedup": None, "parent": "home"}]
+    rep = collision_report(rows)
+    assert rep["collide"] == [] and rep["keys"] == 2 and rep["sig_uniq"] == 1
+
+
+def test_collision_report_flags_real_collision():
+    """连增量都一样的两个不同页：判据分不开，这才是缺口——覆盖会看起来比实际更全。"""
+    from gpkit.page import collision_report, collision_summary
+    rows = [{"slug": "s1", "signature": "e1d7", "delta_signature": "d1", "dedup": None, "parent": "home"},
+            {"slug": "s2", "signature": "e1d7", "delta_signature": "d1", "dedup": None, "parent": "home"}]
+    rep = collision_report(rows)
+    assert rep["collide"] == [["s1", "s2"]]
+    assert "collide=1" in collision_summary(rep)
+
+
+def test_collision_summary_reports_three_counts():
+    """三个数回答三件事：采了几个入口 / 二级键分得开几页 / 整树签名分得开几页。"""
+    from gpkit.page import collision_report, collision_summary
+    rows = [{"slug": "a", "signature": "s1", "delta_signature": "", "dedup": None},
+            {"slug": "b", "signature": "s1", "delta_signature": "", "dedup": "a"},
+            {"slug": "c", "signature": "s2", "delta_signature": "", "dedup": None}]
+    s = collision_summary(collision_report(rows))
+    assert "pages=3" in s and "key=2" in s and "sig=2" in s and "collide=0" in s and "expected=1" in s
