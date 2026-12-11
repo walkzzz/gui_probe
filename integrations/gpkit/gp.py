@@ -97,6 +97,9 @@ class Probe:
         self.workdir = Path(workdir) if workdir else ROOT / "draft" / "integrations" / self.label
         self.workdir.mkdir(parents=True, exist_ok=True)
         self._seq = 0
+        # 最近一次"抬不起前台"时挡在前面的窗口标题。诊断要挂着它一路传出去：
+        # 只记 no_front 的话，人只能猜是系统弹窗还是自己的虚拟机窗口。
+        self.last_blocker = ""
         self._started = 0.0
         self._frame = None
         self._title = ""
@@ -393,6 +396,14 @@ class Probe:
                 d["blind"] += 1
                 self.focus()
                 continue
+            if not front:
+                # 连抬两次都没拿到前台，就别再"盲点"了：坐标会落到压在 SUT 上面的窗口
+                # （实测会点进 VMware 的虚拟机窗口，把前台彻底抢走——越点越糟）。
+                # 当场报关，让上层按 front_refused 处置，而不是用一串无效点击换一份坏资产。
+                self.last_blocker = self.foreground_title()
+                raise ProbeError(
+                    f"click_at 抬不起前台（{self.last_blocker or '未知窗口'} 占着），"
+                    f"拒绝盲点 auto={auto} name={name}")
             time.sleep(0.3 if i == 0 else 0.5)
             after = self.snap("at")
             if after.nodes < 20:                     # 点完树塌了（窗口被别的窗口压住）
@@ -407,6 +418,7 @@ class Probe:
             # （防火墙要不要放行 exe），也可能是用户自己的窗口。前者等人点一下就好，
             # 后者要换采集方式——两种处置完全不同，不能都记成 no_front。
             d["blocked_by"] = self.foreground_title()
+            self.last_blocker = d["blocked_by"] or self.last_blocker
         d["after"] = after
         return d
 

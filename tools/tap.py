@@ -95,6 +95,31 @@ def bring_to_front(hwnd: int) -> bool:
     return user32.GetForegroundWindow() == hwnd
 
 
+def point_belongs_to(x: int, y: int, pid: int) -> bool:
+    """目标坐标上最上层的窗口是不是 SUT 自己的。
+
+    为什么不只看 `GetForegroundWindow() == hwnd`：Windows 允许一个**已最小化**的窗口
+    继续占着"前台句柄"（实测 VMware 窗口最小化后 GetForegroundWindow 仍是它），
+    于是前台锁永远不解除、每次点击都被判成 front=0——屏幕明明是空的，工具却整轮
+    no_front。判"能不能点"要看那个点上压着谁，不是看句柄字面相等。
+    """
+    if not pid:
+        return False
+    u = ctypes.windll.user32
+    u.WindowFromPoint.restype = ctypes.c_void_p
+    h = u.WindowFromPoint(wt.POINT(int(x), int(y)))
+    while h:                                  # 点到子窗口就往上找属主进程
+        owner = wt.DWORD()
+        u.GetWindowThreadProcessId(ctypes.c_void_p(h), ctypes.byref(owner))
+        if owner.value == pid:
+            return True
+        parent = u.GetAncestor(ctypes.c_void_p(h), 1)  # GA_PARENT
+        if not parent or parent == h:
+            break
+        h = parent
+    return False
+
+
 def drop_topmost(hwnd: int) -> None:
     if hwnd:
         # HWND_NOTOPMOST（-2）
@@ -191,10 +216,12 @@ def main() -> int:
 
     if args.hover:
         move(x, y)
+        front = front or point_belongs_to(x, y, args.pid)
         drop_topmost(hwnd)
         print(f"HOVER x={x} y={y} how={how} front={int(bool(args.pid) and front)} verdict=OK")
         return 0
     tap(x, y)
+    front = front or point_belongs_to(x, y, args.pid)
     drop_topmost(hwnd)
     print(f"TAP x={x} y={y} how={how} front={int(bool(args.pid) and front)} verdict=OK")
     return 0

@@ -84,6 +84,9 @@ def unopened_bucket(why: str, diag: dict | None = None) -> str:
         if b != "unknown":
             return b
     w = why or ""
+    if "抬不起前台" in w:
+        # 前台被别的窗口占住：这不是"没点到"，也不是产品没开。要人去把挡着的窗口处理掉。
+        return "no_front"
     if "点完没到目标页" in w:
         return "wrong_page"
     if "定位不到" in w or "找不到" in w or "没有唯一" in w:

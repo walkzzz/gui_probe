@@ -324,6 +324,9 @@ def try_click(p: Probe, t, snap, node: dict, expect_body: str = "", tag: str = "
     except ProbeError as e:
         diag = dict(getattr(e, "diag", {}) or {})
         diag.setdefault("bucket", unopened_bucket(str(e), diag))
+        # 拒绝盲点是在 click_at 里抛的，那条路上没有 d，blocker 只能从 Probe 上取。
+        if not diag.get("blocked_by"):
+            diag["blocked_by"] = getattr(p, "last_blocker", "") or ""
         return False, str(e).replace("\n", " ")[:160], diag
 
 
