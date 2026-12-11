@@ -133,107 +133,11 @@ INVENTORY = [
 ]
 TOGGLES = [
     {
-        "parent": "rbtab-home",
-        "ctl": "矩形 options",
-        "cls": "rb-sm-arrow",
-        "page": "开始 / 矩形 options",
-        "nodes": 158,
-        "body": "开始"
-    },
-    {
-        "parent": "rbtab-home",
-        "ctl": "修剪 options",
-        "cls": "rb-sm-arrow",
-        "page": "开始 / 修剪 options",
-        "nodes": 158,
-        "body": "开始"
-    },
-    {
-        "parent": "rbtab-home",
-        "ctl": "椭圆 options",
-        "cls": "rb-sm-arrow",
-        "page": "开始 / 椭圆 options",
-        "nodes": 159,
-        "body": "开始"
-    },
-    {
-        "parent": "rbtab-home",
-        "ctl": "圆角 options",
-        "cls": "rb-sm-arrow",
-        "page": "开始 / 圆角 options",
-        "nodes": 158,
-        "body": "开始"
-    },
-    {
-        "parent": "rbtab-home",
-        "ctl": "阵列 options",
-        "cls": "rb-sm-arrow",
-        "page": "开始 / 阵列 options",
-        "nodes": 158,
-        "body": "开始"
-    },
-    {
-        "parent": "rbtab-home",
-        "ctl": "圆 options",
-        "cls": "rb-lg-arrow",
-        "page": "开始 / 圆 options",
-        "nodes": 161,
-        "body": "开始"
-    },
-    {
-        "parent": "rbtab-home",
-        "ctl": "圆弧 options",
-        "cls": "rb-lg-arrow",
-        "page": "开始 / 圆弧 options",
-        "nodes": 160,
-        "body": "开始"
-    },
-    {
-        "parent": "rbtab-home",
-        "ctl": "文字 options",
-        "cls": "rb-lg-arrow",
-        "page": "开始 / 文字 options",
-        "nodes": 158,
-        "body": "开始"
-    },
-    {
-        "parent": "rbtab-home",
-        "ctl": "标注 options",
-        "cls": "rb-lg-arrow",
-        "page": "开始 / 标注 options",
-        "nodes": 162,
-        "body": "开始"
-    },
-    {
-        "parent": "rbtab-home",
-        "ctl": "测量 options",
-        "cls": "rb-lg-arrow",
-        "page": "开始 / 测量 options",
-        "nodes": 160,
-        "body": "开始"
-    },
-    {
-        "parent": "rbtab-home",
-        "ctl": "绘制",
-        "cls": "rb-panel-title has-more",
-        "page": "开始 / 绘制",
-        "nodes": 160,
-        "body": "开始"
-    },
-    {
-        "parent": "rbtab-home",
-        "ctl": "修改",
-        "cls": "rb-panel-title has-more",
-        "page": "开始 / 修改",
-        "nodes": 163,
-        "body": "开始"
-    },
-    {
         "parent": "",
         "ctl": "捕捉栅格设置",
         "cls": "sb-arrow",
         "page": "状态栏 / 捕捉栅格设置",
-        "nodes": 165,
+        "nodes": 84,
         "body": "开始"
     },
     {
@@ -241,7 +145,7 @@ TOGGLES = [
         "ctl": "极轴追踪设置",
         "cls": "sb-arrow",
         "page": "状态栏 / 极轴追踪设置",
-        "nodes": 166,
+        "nodes": 85,
         "body": "开始"
     },
     {
@@ -249,7 +153,7 @@ TOGGLES = [
         "ctl": "对象捕捉设置",
         "cls": "sb-arrow",
         "page": "状态栏 / 对象捕捉设置",
-        "nodes": 170,
+        "nodes": 89,
         "body": "开始"
     }
 ]
