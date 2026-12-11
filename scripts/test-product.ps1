@@ -184,22 +184,15 @@ try {
     # （AWS S3 2017 的教训：运维动作也要有"最小存活集合"，不能一条命令把安全边界打穿。）
     $pagesBak = "$pagesDir.bak"
     # 账本历史：相邻两轮只能回答"要犯不犯同一个错"，回答不了"隔一轮再犯"。所以每轮
-    # 把旧 index.json 留一份到 .hist，采集时一起读。只留最近几份：这是查复发用的，
+    # 把上一轮的 index.json 留一份到 .hist，采集时一起读。只留最近几份：这是查复发用的，
     # 不是备份——留得越多，"窗口里犯过几次"这个数越说不清。
+    #
+    # **归档放在采集成功之后**。原来在采集前就把当前账本复制进 .hist，而这次采集的
+    # "上一轮"也正是它——同一轮被读成两轮，precheck 当场判"同因复发 12 条"，采集被
+    # 自己的影子拦住（0.1.50 的真事故）。.bak 在采集期间承担"上一轮"的角色，.hist 只放
+    # 比它更早的轮次。
     $histDir = "$pagesDir.hist"
-    $oldIdx = Join-Path $pagesDir "index.json"
-    if (Test-Path -LiteralPath $oldIdx) {
-      if (-not (Test-Path -LiteralPath $histDir)) { New-Item -ItemType Directory -Path $histDir -Force | Out-Null }
-      $stamp = (Get-Item -LiteralPath $oldIdx).LastWriteTime.ToString("yyyyMMddTHHmmss")
-      $histCopy = Join-Path $histDir "ledger-$stamp.json"
-      if (-not (Test-Path -LiteralPath $histCopy)) { Copy-Item -LiteralPath $oldIdx -Destination $histCopy -Force }
-      $keep = 3
-      $all = Get-ChildItem -LiteralPath $histDir -Filter "ledger-*.json" | Sort-Object LastWriteTime -Descending
-      if ($all.Count -gt $keep) {
-        $all | Select-Object -Skip $keep | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
-      }
-      Write-Output ("  ledger hist={0} 份（{1}）" -f @($all | Select-Object -First $keep).Count, $histDir)
-    }
+    if (-not (Test-Path -LiteralPath $histDir)) { New-Item -ItemType Directory -Path $histDir -Force | Out-Null }
     if (Test-Path -LiteralPath $pagesBak) { Remove-Item -LiteralPath $pagesBak -Recurse -Force }
     if (Test-Path -LiteralPath $pagesDir) {
       Move-Item -LiteralPath $pagesDir -Destination $pagesBak -Force
@@ -226,6 +219,11 @@ try {
       Write-Output ("CAPTURE_REFUSED target={0} reason=recapture-useless" -f $Target)
       Write-Output ("  " + $stopLine.Trim())
       Write-Output "  要重采：加 -ForceRecapture（重采同一个原因只会再花一次时间）"
+      # 拒采时采集可能已经建了空的 out 目录：先清掉，否则 Move 会把 .bak 塞进它里面
+      # （pages/pages.bak/index.json），"恢复"变成"埋起来"，下一轮连账本都找不到。
+      if ((Test-Path -LiteralPath $pagesDir) -and -not (Test-Path -LiteralPath (Join-Path $pagesDir 'index.json'))) {
+        Remove-Item -LiteralPath $pagesDir -Recurse -Force
+      }
       Move-Item -LiteralPath $pagesBak -Destination $pagesDir -Force
       Write-Output ("  旧资产已恢复：{0}" -f $pagesDir)
       exit 6
@@ -260,7 +258,22 @@ try {
       Write-Output $capOut; exit 4
     }
     # 采全了、实例也关干净了：旧资产这时才可以丢
-    if (Test-Path -LiteralPath $pagesBak) { Remove-Item -LiteralPath $pagesBak -Recurse -Force }
+    if (Test-Path -LiteralPath $pagesBak) {
+      # 归档上一轮账本（这时它才真正"成为历史"）。采集期间它一直是 .bak 里的"上一轮"。
+      $oldIdx = Join-Path $pagesBak "index.json"
+      if (Test-Path -LiteralPath $oldIdx) {
+        $stamp = (Get-Item -LiteralPath $oldIdx).LastWriteTime.ToString("yyyyMMddTHHmmss")
+        $histCopy = Join-Path $histDir "ledger-$stamp.json"
+        if (-not (Test-Path -LiteralPath $histCopy)) { Copy-Item -LiteralPath $oldIdx -Destination $histCopy -Force }
+        $keep = 3
+        $all = Get-ChildItem -LiteralPath $histDir -Filter "ledger-*.json" | Sort-Object LastWriteTime -Descending
+        if ($all.Count -gt $keep) {
+          $all | Select-Object -Skip $keep | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+        }
+        Write-Output ("  ledger hist={0} 份（归档 {1}）" -f @($all | Select-Object -First $keep).Count, (Split-Path -Leaf $histCopy))
+      }
+      Remove-Item -LiteralPath $pagesBak -Recurse -Force
+    }
   }
   if (-not (Test-Path "$pagesDir\index.json")) {
     # 没有资产：要么没跑过采集就 -SkipCapture，要么采集被删了。前置条件不满足，不是产品问题。
