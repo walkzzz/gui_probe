@@ -34,6 +34,15 @@ from gpkit.page import (body_of, delta_signature, recur_of, recur_summary,  # no
                         unopened_bucket)
 from gpkit.target import load_target  # noqa: E402
 
+# 本轮档案声明的"运行时状态文字"（如 `已修改`）。签名要把它们滤掉：同一页在文档脏/干净
+# 两种状态下不该算成两页。灌值在 main()，判据本体在 gpkit.page.signature。
+_VOLATILE: list[str] = []
+
+
+def S(text: str) -> str:
+    """本进程的签名口径：永远是"档案过滤集 + 结构签名"，别在各处自己拼。"""
+    return signature(text, ignore=_VOLATILE)
+
 
 def identity_of(nodes: list[dict], t) -> str:
     """页面身份：档案指的那一列（CAD 是功能区标题 rb-body）。判据本体在 gpkit.page。"""
@@ -108,7 +117,7 @@ def record(p: Probe, t, tag: str, idx: int, name: str, nav: str, parent: str,
         snap = p.snap(tag)
     nodes = model_nodes(snap.text)
     body = identity_of(nodes, t)
-    sig = signature(snap.text)
+    sig = S(snap.text)
     # 增量签名：只算"相对父页新增了什么"。有增量就按增量认页——结构相同的 5 个下拉
     # 才能分开，而且窗口变形时父页怎么重排都不影响它。
     delta = delta_signature(parent_text, snap.text) if parent_text else ""
@@ -225,7 +234,7 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "",
         now = p.snap(tag + "_rect")
         if now.nodes >= 20 and _root_rect(now.text) != want:
             snap = now
-    before_sig = signature(snap.text) if snap.nodes >= 20 else ""
+    before_sig = S(snap.text) if snap.nodes >= 20 else ""
     cur = snap
     # 每次点击的形态记下来（与产品层 junit 里那串元组同格式），失败时才能说出是哪一种。
     # 只写一句"点了没反应"的账本，下一轮既分不清"没点到"还是"层没开"，也没法判断
@@ -237,7 +246,7 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "",
         if not d.get("front", True):
             blocked_by = d.get("blocked_by") or blocked_by
         after = d["after"] if d["after"].nodes >= 20 else p.wait_nodes(40, tag=tag + "_c")
-        same_sig = signature(after.text) == before_sig if after.nodes >= 20 else True
+        same_sig = S(after.text) == before_sig if after.nodes >= 20 else True
         tries.append((i, d.get("added", 0), d.get("removed", 0), d.get("changed", 0),
                       after.nodes, same_sig, d.get("front", True), d.get("blind", 0)))
         if expect_body:
@@ -260,7 +269,7 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "",
         # 「搜索命令」实测 155 → 71（只留对话框和命令列表）。要求"增加"会把这种真打开
         # 判成没打开，然后第二轮拿模态快照去定位那个按钮，报"定位不到唯一控件"。
         # 而鼠标悬停只改属性、节点数不变，仍然被挡在外面。
-        if after.nodes >= 40 and after.nodes != cur.nodes and signature(after.text) != before_sig:
+        if after.nodes >= 40 and after.nodes != cur.nodes and S(after.text) != before_sig:
             return True
         # 菜单渲染有延迟：0.3 秒时还没出现，此刻的签名只是 hover 态。给它 1.2 秒等真变化。
         if after.nodes >= 40:
@@ -268,7 +277,7 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "",
             while time.time() < end:
                 time.sleep(0.2)
                 s = p.snap(tag + "_settle")
-                if s.nodes != cur.nodes and signature(s.text) != before_sig:
+                if s.nodes != cur.nodes and S(s.text) != before_sig:
                     return True
                 after = s
         cur = after
@@ -281,7 +290,7 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "",
     # "没弹层"、"弹了又被收掉"、还是"树塌到 40 以下"——三种事的处置完全不同。
     # 降级（不抛）由 try_click 决定，这里只负责把"为什么"构造好。
     thin = cur.nodes < 40
-    sig_moved = signature(cur.text) != before_sig
+    sig_moved = S(cur.text) != before_sig
     raise _diag_error(
         f"点了没变化：{node['name'] or node['auto'] or node['class']}"
         f"（nodes {snap.nodes}→{cur.nodes}，"
@@ -441,6 +450,9 @@ def main() -> int:
     t.apply_env()
     t.env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = t.env.get(
         "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--force-renderer-accessibility")
+    # 签名口径从这里开始生效：之后每一次 S(...) 都滤掉档案声明的状态文字。
+    global _VOLATILE
+    _VOLATILE = list(t.volatile)
 
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -530,6 +542,12 @@ def main() -> int:
             print(f"PAGES_REFUSED reason=tree-too-small nodes={base.nodes} "
                   f"need={t.min_nodes} depth={t.depth} target={t.name}")
             return 2
+        # 起点的状态也是观测的一部分：文档被改过时树里会多出 `已修改`，签名已经把它滤掉，
+        # 但账本要如实记下"这一轮从脏文档出发"——否则同一条证据换个起点重跑就对不上。
+        dirty = sorted({(n.get("name") or "").strip() for n in model_nodes(base.text)}
+                       & {s.strip() for s in _VOLATILE if s and s.strip()})
+        print(f"PAGES_BASELINE nodes={base.nodes} volatile={','.join(dirty) or '-'} "
+              f"ignore={len(_VOLATILE)}")
         record(p, t, "00_root", 0, "根页面", "", "", sigs, rows, base)
         # 图标按钮补名：只在"这一页刚记完"时做，做完鼠标已回画布，不影响后面的点击。
         tips_of = {"00_root": collect_tips(p, t, base, model_nodes(base.text), a.max_tips)}
@@ -590,7 +608,7 @@ def main() -> int:
             clean = p.snap(tag + "_clean")
             if clean.nodes >= 20:
                 page["_snap"] = clean
-                page_sig = signature(clean.text)
+                page_sig = S(clean.text)
             else:
                 page_sig = page["signature"]
             for j, sub in enumerate(subs_here[:limit], 1):
@@ -609,8 +627,8 @@ def main() -> int:
                     continue
                 sub_snap = wait_until(
                     p, sub_tag,
-                    lambda s: s.nodes >= 40 and signature(s.text) != page_sig)
-                if signature(sub_snap.text) == page_sig:
+                    lambda s: s.nodes >= 40 and S(s.text) != page_sig)
+                if S(sub_snap.text) == page_sig:
                     # 等到超时结构也没变：这是"没打开"，不是"和父页一样"。
                     # 记进未采清单——存成一张同签名的页，等于把漏采抹平成"重复页"。
                     note_unopened(unopened, "ribbon_subs", f"{tab['name']} / {sub['name']}",
@@ -626,21 +644,21 @@ def main() -> int:
                 # 收弹层用 ESC：浮层会把箭头节点替换掉，再点同一个控件不一定收得回（点它反而又开一次）
                 p.press_escape(1)
                 back = wait_until(p, tag + "_close",
-                                  lambda s: signature(s.text) == page_sig, timeout=2.0)
-                if signature(back.text) != page_sig:
+                                  lambda s: S(s.text) == page_sig, timeout=2.0)
+                if S(back.text) != page_sig:
                     # ESC 没把浮层关干净。以前这里的结果直接被丢掉，接下来的点击就都在跟一个
                     # "已经不存在的父页"比签名，判据整体漂移——采集看着还在跑，基线已经脏了。
                     not_closed.append(f"{tab['name']} / {sub['name']}")
                     print(f"  PAGES_NOT_CLOSED after {sub_tag} nodes={back.nodes} "
-                          f"sig={signature(back.text)[:12]} want={page_sig[:12]}")
+                          f"sig={S(back.text)[:12]} want={page_sig[:12]}")
                     p.press_escape(2)
                     time.sleep(0.4)
                     again = p.snap(tag + "_close2")
-                    if signature(again.text) == page_sig:
+                    if S(again.text) == page_sig:
                         print("    +2 ESC 后回到父页")
                     else:
                         # 回不去了就承认新基线：继续拿旧 page_sig 比，后面每个入口都会被误判
-                        page_sig = signature(again.text)
+                        page_sig = S(again.text)
                         page["_snap"] = again
                         print(f"    没恢复，基线改为当前状态 sig={page_sig[:12]} nodes={again.nodes}")
 
@@ -675,7 +693,7 @@ def main() -> int:
         clean_base = p.snap("back_home_clean")
         if clean_base.nodes >= 20:
             base = clean_base
-        base_sig = signature(base.text)
+        base_sig = S(base.text)
         # 基线本身不在首页时不采：宁可报"未采"，也不要把输出页的下拉写成首页的下拉
         at_home = identity_of(model_nodes(base.text), t) in ("", home_body)
         if not at_home:
@@ -702,8 +720,8 @@ def main() -> int:
                 p.press_escape(1)
                 continue
             sub_snap = wait_until(p, tag,
-                                  lambda s: s.nodes >= 40 and signature(s.text) != base_sig)
-            if signature(sub_snap.text) == base_sig:
+                                  lambda s: s.nodes >= 40 and S(s.text) != base_sig)
+            if S(sub_snap.text) == base_sig:
                 note_unopened(unopened, "status_subs", f"状态栏 / {sub['name']}",
                               f"点了没变化，签名仍等于根页 {base_sig[:12]}，{sub_snap.nodes} 节点",
                               {"bucket": "click_no_layer", "nodes_before": base.nodes,
@@ -717,7 +735,7 @@ def main() -> int:
             cover["status_subs"][1] += 1
             tips_of[tag] = collect_tips(p, t, sub_snap, model_nodes(sub_snap.text), a.max_tips)
             p.press_escape(1)
-            wait_until(p, tag + "_close", lambda s: signature(s.text) == base_sig, timeout=2.0)
+            wait_until(p, tag + "_close", lambda s: S(s.text) == base_sig, timeout=2.0)
 
         # 顶栏面板（应用菜单 / 搜索命令）
         base_idx = len(tabs) + 1
@@ -729,8 +747,8 @@ def main() -> int:
                 p.press_escape(1)
                 continue
             panel_snap = wait_until(p, tag,
-                                    lambda s: s.nodes >= 40 and signature(s.text) != base_sig)
-            if signature(panel_snap.text) == base_sig:
+                                    lambda s: s.nodes >= 40 and S(s.text) != base_sig)
+            if S(panel_snap.text) == base_sig:
                 # 和功能区下拉同一口径：没打开的弹层不能记成一页。
                 # 记了就会变成"与根页同签名的一页"，页数看着齐、实际少一页。
                 note_unopened(unopened, "panels", f"顶栏 / {panel['name']}",
@@ -747,7 +765,7 @@ def main() -> int:
             cover["panels"][1] += 1
             tips_of[tag] = collect_tips(p, t, panel_snap, model_nodes(panel_snap.text), a.max_tips)
             p.press_escape(2)  # 弹层用 ESC 收：打开时那个按钮的节点可能被菜单内容替换
-            wait_until(p, tag + "_close", lambda s: signature(s.text) == base_sig, timeout=2.0)
+            wait_until(p, tag + "_close", lambda s: S(s.text) == base_sig, timeout=2.0)
 
         if first_tab:
             p.click_at(base, auto=first_tab)  # 回首页留给人工核对（已是首页时不会二次切换）
@@ -818,6 +836,9 @@ def main() -> int:
             "suspect": [{"parent": par, "same_sig": n, "of": total} for par, n, total in suspect],
             # 页面种数的三种口径：采了几个入口 / 二级键能分开几页 / 整树签名能分开几页。
             "unique": uniq_rep,
+            # 签名口径本身也要进账本：下游（testpoints / 生成的页用例）必须用同一份过滤集，
+            # 否则同一个页面在不同进程里会算出两个签名，断言就地对不上。
+            "volatile": list(_VOLATILE),
             # 图标按钮的提示文字按页存：页面资产里"这个按钮是什么"从此有出处，
             # 不是靠人猜图标形状。none 表示悬停了但确实不弹气泡（事实，不是漏采）。
             "tips": tips_of,

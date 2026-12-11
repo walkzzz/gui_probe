@@ -262,7 +262,7 @@ try {
     # 采集把"没打开"的入口逐条记进 index.json，但采集的 stdout 只有失败时才整段回显。
     # 传感器打出来的那一行如果没人转述，等于没装：判"重采还是改判据"的人只会看到
     # partial=true，看不到原因。这里把那一行原样转出来（0 条也转，绿的时候要能看见"0"）。
-    $unLine = ($capOut -split "`r?`n" | Where-Object { $_ -match "PAGES_(UNOPENED|RECUR|UNIQUE)" } | Select-Object -Last 3)
+    $unLine = ($capOut -split "`r?`n" | Where-Object { $_ -match "PAGES_(BASELINE|UNOPENED|RECUR|UNIQUE)" } | Select-Object -Last 3)
     foreach ($ln in $unLine) { Write-Output ("  " + $ln.Trim()) }
     if ($capOut -match "partial=true") {
       # 采不全不算失败（-MaxSub 是投递预算，不是准入条件），但必须留痕

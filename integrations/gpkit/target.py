@@ -79,6 +79,9 @@ class Target:
     nav: NavRules = field(default_factory=NavRules)
     min_nodes: int = 25
     exe_name: str = ""
+    # 运行时状态文字：这些节点是"页面此刻的状态"（如 `已修改`），不是页面的身份。
+    # 进签名的过滤集，不进忽略集——否则同一页在脏/干净两种状态下会算成两页。
+    volatile: list[str] = field(default_factory=list)
 
     def apply_env(self) -> None:
         """注入产品要求的环境变量（WebView2 必须 --force-renderer-accessibility 才有 DOM 层节点）。"""
@@ -118,6 +121,7 @@ def load_target(name: str) -> Target:
             deny_suffix=nav_data.get("deny_suffix", "close"),
         ),
         min_nodes=int(data.get("min_nodes", 25)),
+        volatile=list(data.get("volatile", [])),
         exe_name=data.get("exe_name") or Path(data["app"].removeprefix("path:")).name,
     )
 

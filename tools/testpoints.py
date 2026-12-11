@@ -36,12 +36,17 @@ DENY = {
 }
 # 每页最多列几个"在位"控件：够证明页面真的换过来了，又不至于一条用例断言几十个
 INVENTORY_PER_PAGE = 6
+# 采集时过滤掉的"运行时状态文字"（由 index.json 灌入，见 load_pages）。空 = 不过滤。
+VOLATILE: list[str] = []
 
 
 def load_pages(pages_dir: Path) -> tuple[list[dict], dict]:
     index = json.loads((pages_dir / "index.json").read_text(encoding="utf-8"))
     identity = index.get("identity", {"class": "rb-body"})
     deny = {d.lower() for d in index.get("deny", DENY)}
+    # 签名口径跟着账本走：采集时滤掉了哪些"状态文字"，这里和生成的用例里必须一致，
+    # 否则同一个页面在采集进程和 pytest 进程里算出两个签名，断言会凭空失败。
+    VOLATILE.extend(index.get("volatile", []))
     pages = []
     for row in index["pages"]:
         model = Path(row["model"])
@@ -241,6 +246,7 @@ def emit_pytest(app: str, exe: str, pages: list[dict], points: list[dict], ident
                       ensure_ascii=False, indent=4)
     pns = json.dumps([{"name": p["ctl"], "cls": p["nav"], "page": p["page"]} for p in panels],
                      ensure_ascii=False, indent=4)
+    volatile = json.dumps(VOLATILE, ensure_ascii=False)
     return f'''"""由 tools/testpoints.py 生成的 {app} 页面回归套件（勿手改，改规则改生成器）。
 
 测试点来源：draft/integrations/{app}/pages 的控件树 + 截图，见 docs/plans/{app}-pages.md。
@@ -266,6 +272,9 @@ TABS = {tabs}
 INVENTORY = {invs}
 TOGGLES = {togs}
 PANELS = {pns}
+# 采集时过滤掉的"运行时状态文字"（`已修改` 之类）。这份必须与 index.json 的 volatile 一致：
+# 生成物跑在独立进程里，拿不到采集进程的状态，口径只能随生成物一起写下来。
+VOLATILE = {volatile}
 
 pytestmark = [pytest.mark.gui, pytest.mark.cad, pytest.mark.slow]
 
@@ -376,7 +385,7 @@ def test_sub_panel_opens(probe, sub):
         _goto(probe, sub["parent"], sub["body"])
     probe.press_escape(1)      # 悬停气泡也要收：它会成为"打开前"基线的一部分
     before = _tree(probe, "sub_before")
-    before_sig = signature(before.text)
+    before_sig = signature(before.text, ignore=VOLATILE)
     before_body = _body(before.text)
     opened = None
     tries: list[tuple] = []
@@ -385,7 +394,7 @@ def test_sub_panel_opens(probe, sub):
         # 只按名字点会"定位不到唯一控件"——这不是用例写错，是控件本身必须以组合维度定位。
         d = probe.click_at(_tree(probe, "sub_click"), name=sub["ctl"], cls=sub.get("cls", ""))
         after = _tree(probe, "sub_after")
-        sig = signature(after.text)
+        sig = signature(after.text, ignore=VOLATILE)
         tries.append((i, d.get("added"), d.get("removed"), d.get("changed"), after.nodes,
                       sig == before_sig, d.get("front"), d.get("blind")))
         if after.nodes >= 40 and sig != before_sig:
@@ -455,7 +464,8 @@ def main() -> int:
     partial = partial or bool(home_lost) or bool(wrong_ctx)
     print(f"POINTS app={a.app} pages={len(pages)} points={len(points)} "
           f"p0={sum(1 for p in points if p['priority'] == 'P0')} "
-          f"partial={str(partial).lower()}")
+          f"partial={str(partial).lower()}"
+          f"{' volatile=' + ','.join(VOLATILE) if VOLATILE else ''}")
     if home_lost:
         print(f"POINTS_HOME_LOST {len(home_lost)}（状态栏/顶栏那几页没采）")
     if wrong_ctx:

@@ -34,6 +34,24 @@ def test_signature_ignores_coordinates_and_labels():
         "e4|Button|Button|圆|rb-lg||10,80,30,100", "e4|Group|Pane|圆|rb-lg||10,80,30,100"))  # 类型变了
 
 
+DIRTY = MODEL.replace(
+    "e1|Group|Pane|开始|rb-body||0,0,100,20",
+    "e1|Group|Pane|开始|rb-body||0,0,100,20\ne5|Text|Text|已修改|Text||963,92,997,107")
+
+
+def test_signature_can_ignore_runtime_state_text():
+    """文档脏了不是换了一页：`已修改` 这类状态文字要从签名里滤掉。
+
+    实测来源：CAD 根页干净时 155 节点、签名 `c51e0b235145`；文档被改过之后多出一个
+    `Text 已修改`（标题跟着左移 27px），变成 156 节点、签名 `180aebbd3a2f`。
+    于是 `PAGES_UNIQUE` 的 `sig=` 在 17/18 之间摆，"页面种数"跟着一个脏字跳。
+    """
+    assert signature(DIRTY) != signature(MODEL)                     # 不滤就是两页
+    assert signature(DIRTY, ignore=["已修改"]) == signature(MODEL, ignore=["已修改"])
+    assert signature(MODEL, ignore=[]) == signature(MODEL)          # 不给过滤集 → 老行为不变
+    assert signature(DIRTY, ignore=["从未出现"]) == signature(DIRTY)  # 名单对不上不许误伤
+
+
 def test_unique_named_keeps_only_single_occurrence():
     nodes = model_nodes(MODEL)
     names = [n["name"] for n in unique_named(nodes, "开始", {"关闭"})]

@@ -36,9 +36,21 @@ def slugify(text: str, fallback: str) -> str:
     return ascii_part or fallback
 
 
-def signature(text: str) -> str:
-    """结构签名：只看 (类型, 稳定标识) 序列，不看坐标，避免窗口尺寸抖动误判成新页面。"""
-    keys = sorted((n["type"], n["auto"] or n["class"] or n["name"]) for n in model_nodes(text))
+def signature(text: str, ignore=()) -> str:
+    """结构签名：只看 (类型, 稳定标识) 序列，不看坐标，避免窗口尺寸抖动误判成新页面。
+
+    `ignore` 是"运行时状态文字"（档案里的 `volatile`）：同一个页面在文档被改过之后会多出一个
+    `已修改` 文字节点，标题也跟着左移 27px。那是**同一页的另一个状态**，不是另一个页面。
+    实测证据：根页 155 节点（签名 `c51e0b235145`）与 156 节点（`180aebbd3a2f`）的全部差异
+    只有那个 `Text 已修改`，于是 `capture pages=24 uniq=24` 与 `uniq=23` 交替出现，
+    `docs/plans/*.md` 里"结构签名 N 种"跟着跳——一个脏字，改掉了整页的身份。
+
+    不过滤 `bounds`：坐标本来就不进签名，靠的是这里只取三元组。
+    """
+    skip = {s.strip() for s in (ignore or ()) if s and s.strip()}
+    keys = sorted((n["type"], n["auto"] or n["class"] or n["name"])
+                  for n in model_nodes(text)
+                  if not (skip and (n.get("name") or "").strip() in skip))
     return hashlib.sha1(json.dumps(keys, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
 
 

@@ -7,6 +7,7 @@
   "env": {
     "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--force-renderer-accessibility"
   },
+  "volatile": ["已修改", "Modified", "未保存"],
   "identity": {
     "class": "rb-body"
   },
