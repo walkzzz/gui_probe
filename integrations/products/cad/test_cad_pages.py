@@ -265,6 +265,9 @@ PANELS = [
         "page": "搜索命令"
     }
 ]
+# 采集时过滤掉的"运行时状态文字"（`已修改` 之类）。这份必须与 index.json 的 volatile 一致：
+# 生成物跑在独立进程里，拿不到采集进程的状态，口径只能随生成物一起写下来。
+VOLATILE = ["已修改", "Modified", "未保存"]
 
 pytestmark = [pytest.mark.gui, pytest.mark.cad, pytest.mark.slow]
 
@@ -375,7 +378,7 @@ def test_sub_panel_opens(probe, sub):
         _goto(probe, sub["parent"], sub["body"])
     probe.press_escape(1)      # 悬停气泡也要收：它会成为"打开前"基线的一部分
     before = _tree(probe, "sub_before")
-    before_sig = signature(before.text)
+    before_sig = signature(before.text, ignore=VOLATILE)
     before_body = _body(before.text)
     opened = None
     tries: list[tuple] = []
@@ -384,7 +387,7 @@ def test_sub_panel_opens(probe, sub):
         # 只按名字点会"定位不到唯一控件"——这不是用例写错，是控件本身必须以组合维度定位。
         d = probe.click_at(_tree(probe, "sub_click"), name=sub["ctl"], cls=sub.get("cls", ""))
         after = _tree(probe, "sub_after")
-        sig = signature(after.text)
+        sig = signature(after.text, ignore=VOLATILE)
         tries.append((i, d.get("added"), d.get("removed"), d.get("changed"), after.nodes,
                       sig == before_sig, d.get("front"), d.get("blind")))
         if after.nodes >= 40 and sig != before_sig:

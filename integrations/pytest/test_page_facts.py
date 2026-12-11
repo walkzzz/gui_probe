@@ -52,6 +52,24 @@ def test_signature_can_ignore_runtime_state_text():
     assert signature(DIRTY, ignore=["从未出现"]) == signature(DIRTY)  # 名单对不上不许误伤
 
 
+def test_signature_ignore_matches_embedded_state_text():
+    """脏状态不只以独立节点出现，还会嵌进别的名字里（标签页变成 `图形 1 ，未保存`）。
+
+    两处的处置不同：整个名字都是状态 → 丢节点；嵌在名字里 → 剥掉状态、保留节点。
+    一律丢节点会踩坑：那个 TabItem 在干净树里本来就在，丢了就等于改了结构。
+    """
+    solo = MODEL + "\ne5|text|Text|未保存||-|10,120,60,140"
+    assert signature(solo) != signature(MODEL)
+    assert signature(solo, ignore=["未保存"]) == signature(MODEL, ignore=["未保存"])  # 纯状态 → 丢
+
+    embedded = MODEL.replace("e2|Button|Button|圆|rb-lg||10,20,30,40",
+                             "e2|text|Text|圆 ，未保存|||10,20,30,40")
+    assert model_nodes(embedded)[1]["name"] == "圆 ，未保存"
+    assert signature(embedded, ignore=["未保存"]) == signature(MODEL.replace(
+        "e2|Button|Button|圆|rb-lg||10,20,30,40", "e2|text|Text|圆|||10,20,30,40"),
+        ignore=["未保存"])                                              # 剥掉状态 → 同一结构
+
+
 def test_unique_named_keeps_only_single_occurrence():
     nodes = model_nodes(MODEL)
     names = [n["name"] for n in unique_named(nodes, "开始", {"关闭"})]

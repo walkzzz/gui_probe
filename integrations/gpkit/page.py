@@ -36,21 +36,46 @@ def slugify(text: str, fallback: str) -> str:
     return ascii_part or fallback
 
 
+_STATE_TRIM = " \t，,、;；:：-—"
+
+
+def _strip_state(name: str, skip) -> str:
+    """把"运行时状态文字"从名字里剥掉，顺带清掉它留下的分隔符（`图形 1 ，未保存` → `图形 1`）。"""
+    out = name or ""
+    for s in skip:
+        out = out.replace(s, "")
+    return out.strip().rstrip(_STATE_TRIM).strip() if skip else out
+
+
 def signature(text: str, ignore=()) -> str:
     """结构签名：只看 (类型, 稳定标识) 序列，不看坐标，避免窗口尺寸抖动误判成新页面。
 
     `ignore` 是"运行时状态文字"（档案里的 `volatile`）：同一个页面在文档被改过之后会多出一个
     `已修改` 文字节点，标题也跟着左移 27px。那是**同一页的另一个状态**，不是另一个页面。
-    实测证据：根页 155 节点（签名 `c51e0b235145`）与 156 节点（`180aebbd3a2f`）的全部差异
+    实测证据：根页 155 节点（签名 `c51e0b235145`）与 156 节点（`f30fcbc33f77`）的全部签名差异
     只有那个 `Text 已修改`，于是 `capture pages=24 uniq=24` 与 `uniq=23` 交替出现，
     `docs/plans/*.md` 里"结构签名 N 种"跟着跳——一个脏字，改掉了整页的身份。
 
+    匹配用**包含**而不是整串相等：同一个脏状态在两处露面，一处是独立的 `已修改` 节点，
+    另一处是标签页名字被改写成 `图形 1 ，未保存`。但两处的处置不一样——
+
+    - 名字**整个**是状态文字 → 这个节点只是"状态"，整节点丢掉（它只在脏的时候存在）；
+    - 状态文字**嵌在**一个本来就在的名字里 → 把状态剥掉，节点保留（丢掉它就等于改了结构）。
+
+    实测咬过一次：一律丢整节点，`图形 1 ，未保存` 那个 TabItem 在干净树里是有对应节点的，
+    丢完两边对不上（`542ec0dfd87e` vs `c51e0b235145`）。
+
     不过滤 `bounds`：坐标本来就不进签名，靠的是这里只取三元组。
     """
-    skip = {s.strip() for s in (ignore or ()) if s and s.strip()}
-    keys = sorted((n["type"], n["auto"] or n["class"] or n["name"])
-                  for n in model_nodes(text)
-                  if not (skip and (n.get("name") or "").strip() in skip))
+    skip = [s.strip() for s in (ignore or ()) if s and s.strip()]
+    keys = []
+    for n in model_nodes(text):
+        name = n.get("name") or ""
+        cleaned = _strip_state(name, skip) if skip else name
+        if skip and name and not cleaned:
+            continue                      # 纯状态标记：不是结构
+        keys.append((n["type"], n["auto"] or n["class"] or cleaned))
+    keys.sort()
     return hashlib.sha1(json.dumps(keys, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
 
 

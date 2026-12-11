@@ -128,6 +128,7 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 | `PAGES_PRECHECK verdict=ok ledgers=1` | 只有一轮账本，**没得比**，不是"没复发" | 连着几轮还是 1，去看 `pages.hist/` 是不是被清掉了 |
 | `PAGES_OK uniq=24` 与 `PAGES_UNIQUE key=23` 不一样 | 两个口径：`uniq` 是整树签名的旧数，`key` 是（父页, 增量签名）的二级键 | 以 `PAGES_UNIQUE` 为准；差的那一页多半是同形不同入口（看 `expected`） |
 | `PAGES_UNIQUE collide=1` | 两个不同页连增量签名都一样，判据分不开 | 会让覆盖率虚高，已计入 `partial`；去改 `delta_signature` 或 `targets/` 的导航规则，别改这个数 |
+| 根页节点数在 155/156 之间摆、`sig=` 跟着跳 | 文档被改过，标题旁多挂一个 `已修改`（标题组还左移 27px）。这是**会话状态**，不是页面身份 | 0.1.51 起档案的 `volatile` 把它排除在签名外；真要看起点脏没脏，看 `PAGES_BASELINE volatile=`。若某个新产品的状态文字没被滤掉，就往 `targets/<n>.json` 的 `volatile` 里加 |
 | `CAPTURE_BLOCKED reason=front_refused blocker=<窗口标题>`（退出码 7） | 有窗口压在 SUT 上面并占着前台，连续 3 个入口都点不进去 | 按 `blocker` 处置：系统授权弹窗点一次「允许」永久生效；虚拟机/用户窗口挪开或最小化。最小化不够时把那台机的窗口关掉——**最小化窗口可能继续占着前台句柄** |
 | `PAGES_UNOPENED buckets=no_front:12 blockers=Ubuntu 64 位 - VMware Workstation:12` | 前台被点名了。同一症状可能是弹窗、虚拟机、或用户自己的窗口 | 看 `blockers=` 后面的标题，不用再猜；这一行来自 `WindowFromPoint` 判定，不是句柄相等 |
 | 屏幕上明明没有东西挡着，却整轮 `no_front` | 前台句柄被一个**已最小化**的窗口占着（Windows 允许），`GetForegroundWindow` 拿不回来 | 0.1.50 起已改判"坐标点上压着谁"，不再看句柄；若仍出现，查 `point_belongs_to` 是否把点判到了别的进程 |
