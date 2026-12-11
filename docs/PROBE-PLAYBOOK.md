@@ -128,6 +128,10 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 | `PAGES_PRECHECK verdict=ok ledgers=1` | 只有一轮账本，**没得比**，不是"没复发" | 连着几轮还是 1，去看 `pages.hist/` 是不是被清掉了 |
 | `PAGES_OK uniq=24` 与 `PAGES_UNIQUE key=23` 不一样 | 两个口径：`uniq` 是整树签名的旧数，`key` 是（父页, 增量签名）的二级键 | 以 `PAGES_UNIQUE` 为准；差的那一页多半是同形不同入口（看 `expected`） |
 | `PAGES_UNIQUE collide=1` | 两个不同页连增量签名都一样，判据分不开 | 会让覆盖率虚高，已计入 `partial`；去改 `delta_signature` 或 `targets/` 的导航规则，别改这个数 |
+| `CAPTURE_BLOCKED reason=front_refused blocker=<窗口标题>`（退出码 7） | 有窗口压在 SUT 上面并占着前台，连续 3 个入口都点不进去 | 按 `blocker` 处置：系统授权弹窗点一次「允许」永久生效；虚拟机/用户窗口挪开或最小化。最小化不够时把那台机的窗口关掉——**最小化窗口可能继续占着前台句柄** |
+| `PAGES_UNOPENED buckets=no_front:12 blockers=Ubuntu 64 位 - VMware Workstation:12` | 前台被点名了。同一症状可能是弹窗、虚拟机、或用户自己的窗口 | 看 `blockers=` 后面的标题，不用再猜；这一行来自 `WindowFromPoint` 判定，不是句柄相等 |
+| 屏幕上明明没有东西挡着，却整轮 `no_front` | 前台句柄被一个**已最小化**的窗口占着（Windows 允许），`GetForegroundWindow` 拿不回来 | 0.1.50 起已改判"坐标点上压着谁"，不再看句柄；若仍出现，查 `point_belongs_to` 是否把点判到了别的进程 |
+| 采集跑得很慢、每 70 秒一个下拉，但没报错 | 本机同时跑着虚拟机/编译，CPU 被抢；下拉子页**不产 png**，只能按 `.txt` 计数判断进度 | 别拿 png 数当进度（基页才产 png）；看 `at_*` / `*_settle_*` 序号增长 |
 | `GATE_FAIL site: 页面用例未全绿`，可报告是旧的 | 端口根本绑不上（`WinError 10013`），webServer 没起来，测试一条没跑 | `netsh int ipv4 show excludedportrange protocol=tcp` 看 8788 是否落在保留段；0.1.47 起会自动换号并打 `site port=…`，不再把环境事故报成页面 bug |
 | `EVIDENCE_FAIL reason=sut_changed` | 被测程序被升级/换了目录 | 重跑产品层；**别去改证据里的哈希**，那等于把尺子改了去凑数 |
 | `reason=report_mismatch` | 证据是手写的，或报告是上一轮的 | 看 junit mtime 与 `evidence.ts` 是否同一时刻 |

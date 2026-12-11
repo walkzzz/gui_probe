@@ -29,6 +29,24 @@ P41：同一个键既会多算一页，也会少算一页——那它就不是"�
 
 诚实边界：`collide` 在当前 CAD 上是 0，说明现有的 12 个下拉确实被增量签名分开了；这一条同样只有构造用例验过正向，"真撞车"还没在真机出现过。另外 `uniq`（PAGES_OK 里那个数）仍是旧口径，为了不打断既有日志解析没有改，两套数并存时**以 `PAGES_UNIQUE` 为准**。
 
+P42（同版补）：前台被谁挡住，是"这次采集能不能成立"的第一个判据。
+
+这一版在真机上连撞三次同一个症状：`capture pages=11`、`PAGES_UNOPENED n=12 buckets=no_front:12`。工具说了"抬不起前台"，但**没说是谁挡的**——第一次是 Windows 防火墙的 `server.exe` 授权弹窗，第二次是 VMware Workstation 的虚拟机窗口。两种挡法处置完全不同（前者等人点一次"允许"，后者要挪开窗口），却都只报一个 `no_front`。
+
+- `Probe.foreground_title()`：抬前台被拒时读一次前台窗口标题，挂在诊断的 `blocked_by` 上，一路传到账本。`PAGES_UNOPENED` 多一段 `blockers=<标题>:<次数>`；不知道是谁挡的就不编，宁可不打这一段。
+- `tools/tap.py` 判"能不能点"改成看**那个坐标上压着谁**（`WindowFromPoint` → 属主 pid），不再只看 `GetForegroundWindow() == hwnd`。这条是被真机逼出来的：Windows 允许一个**已最小化**的窗口继续占着前台句柄（实测 VMware 最小化后 `GetForegroundWindow` 仍是它），前台锁于是永远解不开，整轮判 `no_front`——屏幕明明是空的。
+- 连抬两次仍拿不到前台就**拒绝盲点**，直接报错。原来会硬点：坐标落到压在上面的窗口上，实测点进 VMware 的虚拟机窗口，把前台彻底抢走——越点越糟。
+- 连续 3 个入口 `no_front` → 采集提前收尾，打 `PAGES_BLOCKED reason=front_refused blocker="<标题>"`（退出码 7），由 `test-product.ps1` 翻成 `CAPTURE_BLOCKED` 并把旧资产放回去。理由和 0.1.49 一样：判据的作用是别把 20 分钟花在已知没意义的事上。
+
+**同版修掉的两个账本时序 bug**（都是"同一轮被读成两轮/一次"）：
+
+- 轮转把**当前**账本复制进 `pages.hist/`，而这次采集的"上一轮"正是它 → `precheck` 判 `structural=12` 成立、当场拒采。改法是把归档挪到**采集成功之后**：采集期间 `.bak` 承担"上一轮"，`.hist` 只放比它更早的轮次。
+- 拒采回滚时采集已经建了空的 out 目录，`Move-Item .bak → pages` 于是把 `.bak` 塞进它里面（`pages/pages.bak/index.json`），"恢复"变成"埋起来"，下一轮连账本都找不到。回滚前先清掉没有 `index.json` 的 out 目录。
+
+实测（真机）：防火墙弹窗那轮 `PAGES_UNOPENED n=12 buckets=no_front:12`；加 `blockers=` 后同一症状 3 个入口即收尾，`CAPTURE_BLOCKED target=cad reason=front_refused blocker=Ubuntu 64 位 - VMware Workstation`，整轮从 25 分钟缩到 10 分钟且**说清了是谁**。契约测试 83 → 84。
+
+诚实边界：`blockers=` 只在真机三例上出现过（防火墙、VMware、以及一次用户前台窗口），没有稳定复现手段，因此没有对应的构造用例——这条的回归保护只有"字段在、聚合对"那一条契约测试。"连击 3 次"这个阈值是拍的：3 个不同入口同因才算结构性，2 个可能是同一面板的连带。
+
 ## [0.1.49] - 2026-12-11
 
 P40：判决发生在动作之后，等于没有判决。

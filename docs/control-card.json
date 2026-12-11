@@ -108,9 +108,9 @@
       "layer": "可靠性闭环",
       "name": "覆盖边界 partial/unopened/not_closed/home_lost/wrong_ctx",
       "goal": "采集到的导航分支 == 实际存在的导航分支；全局页（状态栏/顶栏）必须在首页上下文里采；每采完一个都回到干净父页",
-      "sensor": "index.json 的 partial/unopened/not_closed/home_lost/wrong_ctx + unopened_recur（相邻两轮同名 bucket：structural/flaky/gone）+ unopened_recur.chronic（更早账本里同入口同 bucket）+ unique（二级键=父页+增量签名，拆 expected/collide）；聚合进 evidence.partial",
-      "threshold": "任一非空；或 unopened_recur.structural 非空（连着两轮同因）；或 chronic 非空（窗口里反复同因，更不该重采）；或采集前 PAGES_PRECHECK verdict=refuse（同因已犯过，默认拒采）；或 unique.collide 非空（判据分不开两个不同的页，覆盖率会虚高）",
-      "action": "采集前 precheck 直接拒采（CAPTURE_REFUSED reason=recapture-useless，退出码 6，要越过必须 -ForceRecapture 且留痕）——判决在动作之前；pages.py 记 partial；evidence.partial → check-evidence 拦发版。structural/chronic 时 pages.md 写\"重采不会有第二种结果\"，动作改到改档案/判据",
+      "sensor": "index.json 的 partial/unopened/not_closed/home_lost/wrong_ctx + unopened_recur（相邻两轮同名 bucket：structural/flaky/gone）+ unopened_recur.chronic（更早账本里同入口同 bucket）+ unique（二级键=父页+增量签名，拆 expected/collide）；聚合进 evidence.partial + blockers（抬前台被拒时的前台窗口标题，PAGES_UNOPENED 里点名是谁挡着）",
+      "threshold": "任一非空；或 unopened_recur.structural 非空（连着两轮同因）；或 chronic 非空（窗口里反复同因，更不该重采）；或采集前 PAGES_PRECHECK verdict=refuse（同因已犯过，默认拒采）；或 unique.collide 非空（判据分不开两个不同的页，覆盖率会虚高）；或连续 3 个入口同因 no_front（PAGES_BLOCKED，退出码 7）",
+      "action": "采集前 precheck 直接拒采（CAPTURE_REFUSED reason=recapture-useless，退出码 6，要越过必须 -ForceRecapture 且留痕）——判决在动作之前；pages.py 记 partial；evidence.partial → check-evidence 拦发版。structural/chronic 时 pages.md 写\"重采不会有第二种结果\"，动作改到改档案/判据；前台被挡时提前收尾并点名 blocker（CAPTURE_BLOCKED reason=front_refused），旧资产回滚",
       "owner": "tools/pages.py（记录）→ scripts/check-evidence.ps1（把关）",
       "prove": "scripts/check-evidence.ps1@@Fail \"partial\"",
       "status": "loop"
