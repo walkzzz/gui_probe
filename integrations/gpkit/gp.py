@@ -258,6 +258,17 @@ class Probe:
         out = (r.stdout or "") + (r.stderr or "")
         return "FOCUS front=1 verdict=OK" in out
 
+    def foreground_title(self) -> str:
+        """当前前台窗口的标题。只在"抬前台被拒"时读，用来说明是谁挡住了 SUT。"""
+        try:
+            u = ctypes.windll.user32
+            h = u.GetForegroundWindow()
+            buf = ctypes.create_unicode_buffer(256)
+            u.GetWindowTextW(h, buf, 256)
+            return (buf.value or "")[:60]
+        except Exception:  # noqa: BLE001
+            return ""
+
     def wait_nodes(self, min_nodes: int, timeout: float = 12.0, tag: str = "wait") -> "Snap":
         """等到控件树长到 min_nodes 个节点。
 
@@ -391,6 +402,11 @@ class Probe:
                 break
             i += 1
         d["how"] = "tap"
+        if not d["front"]:
+            # 抬前台被拒时，"被谁挡住"是唯一有用的信息：可能是一个系统授权弹窗
+            # （防火墙要不要放行 exe），也可能是用户自己的窗口。前者等人点一下就好，
+            # 后者要换采集方式——两种处置完全不同，不能都记成 no_front。
+            d["blocked_by"] = self.foreground_title()
         d["after"] = after
         return d
 

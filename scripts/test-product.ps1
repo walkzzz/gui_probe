@@ -228,6 +228,14 @@ try {
       Write-Output ("  旧资产已恢复：{0}" -f $pagesDir)
       exit 6
     }
+    if ($capOut -match "PAGES_BLOCKED reason=(\S+) .*blocker=`"([^`"]*)`"") {
+      # 前台被别的窗口占住（系统授权弹窗最常见）：这既不是产品失败、也不是准入失败，
+      # 而是"环境里有东西挡着"。单独一个结论，别让人去翻树。
+      Write-Output ("CAPTURE_BLOCKED target={0} reason={1} blocker={2}" -f $Target, $Matches[1], $Matches[2])
+      Write-Output ("  挡住 SUT 的窗口：{0}（关掉/答掉再重采；系统授权弹窗答一次永久生效）" -f $Matches[2])
+      Write-Output ("  旧资产未删：{0}（恢复：Move-Item '{0}' '{1}' -Force）" -f $pagesBak, $pagesDir)
+      exit 7
+    }
     if ($capOut -match "PAGES_REFUSED reason=(\S+)") {
       # 一个导航入口都没找到：这不是"产品只有一个页面"，是我们没看懂它的树。
       # 属工具/规则的故障（HARNESS），不是准入也不是准出——重试没用，得改 depth / nav 规则。

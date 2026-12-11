@@ -275,3 +275,18 @@ def test_collision_summary_reports_three_counts():
             {"slug": "c", "signature": "s2", "delta_signature": "", "dedup": None}]
     s = collision_summary(collision_report(rows))
     assert "pages=3" in s and "key=2" in s and "sig=2" in s and "collide=0" in s and "expected=1" in s
+
+def test_unopened_summary_names_the_blocker():
+    """抬前台被拒时要说出"被谁挡住"。只说 no_front，人得自己猜是弹窗还是自己窗口。"""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from tools.pages import note_unopened, unopened_summary
+    book = []
+    note_unopened(book, "ribbon_subs", "开始 / 绘制", "抬前台被拒", {"bucket": "no_front"})
+    assert "blockers=" not in unopened_summary(book), "不知道谁挡的就不许编"
+    note_unopened(book, "ribbon_subs", "开始 / 修剪", "抬前台被拒",
+                  {"bucket": "no_front", "blocked_by": "Windows 安全中心"})
+    line = unopened_summary(book)
+    assert line.startswith("PAGES_UNOPENED n=2 buckets=no_front:2")
+    assert 'blockers=Windows 安全中心:1' in line

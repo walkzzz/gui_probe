@@ -26,11 +26,6 @@ TABS = [
         "page": "开始"
     },
     {
-        "nav": "rbtab-insert",
-        "body": "插入",
-        "page": "插入"
-    },
-    {
         "nav": "rbtab-annotate",
         "body": "注释",
         "page": "注释"
@@ -64,19 +59,6 @@ INVENTORY = [
         ],
         "page": "开始",
         "body": "开始"
-    },
-    {
-        "nav": "rbtab-insert",
-        "controls": [
-            "应用菜单",
-            "撤销",
-            "重做",
-            "搜索命令",
-            "语言",
-            "主题"
-        ],
-        "page": "插入",
-        "body": "插入"
     },
     {
         "nav": "rbtab-annotate",
@@ -133,11 +115,11 @@ INVENTORY = [
 ]
 TOGGLES = [
     {
-        "parent": "",
-        "ctl": "捕捉栅格设置",
-        "cls": "sb-arrow",
-        "page": "状态栏 / 捕捉栅格设置",
-        "nodes": 84,
+        "parent": "rbtab-home",
+        "ctl": "文字 options",
+        "cls": "rb-lg-arrow",
+        "page": "开始 / 文字 options",
+        "nodes": 157,
         "body": "开始"
     },
     {
@@ -145,7 +127,7 @@ TOGGLES = [
         "ctl": "极轴追踪设置",
         "cls": "sb-arrow",
         "page": "状态栏 / 极轴追踪设置",
-        "nodes": 85,
+        "nodes": 166,
         "body": "开始"
     },
     {
@@ -153,7 +135,7 @@ TOGGLES = [
         "ctl": "对象捕捉设置",
         "cls": "sb-arrow",
         "page": "状态栏 / 对象捕捉设置",
-        "nodes": 89,
+        "nodes": 170,
         "body": "开始"
     }
 ]

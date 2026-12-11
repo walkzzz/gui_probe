@@ -231,8 +231,11 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "",
     # 只写一句"点了没反应"的账本，下一轮既分不清"没点到"还是"层没开"，也没法判断
     # 这是偶发还是结构性——而那正是"要不要重采 20 分钟"的依据。
     tries: list[tuple] = []
+    blocked_by = ""
     for i in range(3):
         d = p.click_at(cur, auto=node["auto"], name=node["name"], cls=node["class"])
+        if not d.get("front", True):
+            blocked_by = d.get("blocked_by") or blocked_by
         after = d["after"] if d["after"].nodes >= 20 else p.wait_nodes(40, tag=tag + "_c")
         same_sig = signature(after.text) == before_sig if after.nodes >= 20 else True
         tries.append((i, d.get("added", 0), d.get("removed", 0), d.get("changed", 0),
@@ -273,7 +276,7 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "",
     if expect_body:
         seen = identity_of(model_nodes(cur.text), t) if cur.nodes >= 20 else ""
         raise _diag_error(f"点完没到目标页：期望「{expect_body}」实际「{seen}」",
-                          snap, cur, tries, sig_moved=None)
+                          snap, cur, tries, sig_moved=None, blocked_by=blocked_by)
     # 失败原因必须带出来。账本上只写一个 "unopened"，下一轮没人知道它是
     # "没弹层"、"弹了又被收掉"、还是"树塌到 40 以下"——三种事的处置完全不同。
     # 降级（不抛）由 try_click 决定，这里只负责把"为什么"构造好。
@@ -283,10 +286,10 @@ def click_node(p: Probe, t, snap, node: dict, expect_body: str = "",
         f"点了没变化：{node['name'] or node['auto'] or node['class']}"
         f"（nodes {snap.nodes}→{cur.nodes}，"
         f"{'树太薄不足 40' if thin else ('签名变了但不足判据' if sig_moved else '节点数与签名都没变')}）",
-        snap, cur, tries, sig_moved=sig_moved)
+        snap, cur, tries, sig_moved=sig_moved, blocked_by=blocked_by)
 
 
-def _diag_error(msg: str, before, after, tries: list, sig_moved=None) -> ProbeError:
+def _diag_error(msg: str, before, after, tries: list, sig_moved=None, blocked_by: str = "") -> ProbeError:
     """把"为什么没开"连同证据一起挂到异常上，消息本身仍然人读得懂。
 
     诊断信息不能只往字符串里塞：调用方要按字段聚合（这轮 5 个没开，是 5 个不同原因
@@ -300,6 +303,7 @@ def _diag_error(msg: str, before, after, tries: list, sig_moved=None) -> ProbeEr
         "tries": tries,
         "front": bool(tries[-1][6]) if tries else None,
         "bucket": unopened_bucket(msg, {"tries": tries}),
+        "blocked_by": blocked_by,
     }
     return e
 
@@ -341,6 +345,7 @@ def note_unopened(book: list, kind: str, label: str, why: str = "",
         "nodes_before": d.get("nodes_before"),
         "nodes_after": d.get("nodes_after"),
         "front": d.get("front"),
+        "blocker": (d.get("blocked_by") or None),
         "attempts": len(d.get("tries") or []) or None,
     })
 
@@ -355,7 +360,14 @@ def unopened_summary(book: list[dict]) -> str:
     from collections import Counter
     c = Counter(u.get("bucket", "unknown") for u in book)
     parts = " ".join(f"{k}:{v}" for k, v in sorted(c.items(), key=lambda kv: (-kv[1], kv[0])))
-    return f"PAGES_UNOPENED n={len(book)} buckets={parts or '-'}"
+    # 抬前台被拒时，"被谁挡住"是唯一能立刻处置的线索：防火墙授权弹窗等人点一下，
+    # 用户自己的窗口要换采集方式。只报 no_front 等于让人去猜。
+    blk = Counter(u.get("blocker") for u in book if u.get("blocker"))
+    line = f"PAGES_UNOPENED n={len(book)} buckets={parts or '-'}"
+    if blk:
+        line += " blockers=" + " ".join(
+            f"{k}:{v}" for k, v in sorted(blk.items(), key=lambda kv: (-kv[1], kv[0])))
+    return line
 
 
 def _recur_md(rec: dict) -> str:
@@ -535,7 +547,13 @@ def main() -> int:
         first_tab = ""
         home_body = rows[0]["body"]
         floor = t.min_nodes
+        # 前台被拒的连击计数：连续 3 个入口都是"抬不起来前台"，就不是偶发，
+        # 而是有东西压在 SUT 上面（防火墙授权弹窗 / 用户窗口）。这时候继续点
+        # 剩下的十几个下拉纯属空转——20 分钟的采集换一份全 same_sig 的资产。
+        blocked = {"n": 0, "title": ""}
         for i, tab in enumerate(tabs, 1):
+            if blocked["n"] >= 3:
+                break
             tag = f"{i:02d}_{slugify(tab['auto'] or tab['name'], 'tab' + str(i))}"
             first_tab = first_tab or tab["auto"]
             ok_tab, why_tab, diag_tab = try_click(p, t, base, tab, expect_body=tab["name"], tag=tag + "_nav")
@@ -579,7 +597,12 @@ def main() -> int:
                     # 点了没反应：记下来（这是事实），但不当作一页存，也不再去点它收弹层
                     note_unopened(unopened, "ribbon_subs", f"{tab['name']} / {sub['name']}",
                                   why, diag)
+                    if (diag.get("bucket") == "no_front"):
+                        blocked["n"] += 1
+                        blocked["title"] = diag.get("blocked_by") or blocked["title"]
                     p.press_escape(1)
+                    if blocked["n"] >= 3:
+                        break
                     continue
                 sub_snap = wait_until(
                     p, sub_tag,
@@ -661,6 +684,13 @@ def main() -> int:
                               {"bucket": "wrong_context"})
             status_subs, panels = [], []
         limit = len(status_subs) if a.max_sub == 0 else a.max_sub
+        if blocked["n"] >= 3:
+            # 已经被前台问题拦住：状态栏下拉同样依赖抬起前台，不再试。
+            for label in [s["name"] for s in status_subs]:
+                note_unopened(unopened, "status_subs", f"状态栏 / {label}",
+                              f"前台被「{blocked['title'] or '未知窗口'}」占住，未试",
+                              {"bucket": "no_front"})
+            status_subs = []
         for j, sub in enumerate(status_subs[:limit], 1):
             tag = f"s{j:02d}_{slugify(sub['name'], 'status' + str(j))}"
             ok_s, why_s, diag_s = try_click(p, t, base, sub, tag=tag)
@@ -877,6 +907,14 @@ def main() -> int:
               f"retry={sum(len(b.get('retried', [])) for b in tips_of.values())} "
               # 截图校验的"有解释的黄灯"单独计数：它不该和"真的可疑"混在一起
               f"scrolled={sum(1 for r in rows if r['verdict'] == 'SCROLLED')} out={out}")
+        if blocked["n"] >= 3:
+            # 前台被占：这次资产缺页不是产品的问题，也不是"偶发抖动"，是一个具体窗口
+            # 挡在前面。单独一个结论 + 单独退出码，让上层别把它记成产品失败，也别
+            # 让人再花 20 分钟重采同一个原因。
+            print(f"PAGES_BLOCKED reason=front_refused times={blocked['n']} "
+                  f"blocker=\"{blocked['title'] or '未知窗口'}\"")
+            print("  处置：把挡住 SUT 的窗口关掉或答掉（系统授权弹窗点一次「允许」就永久生效），再重采。")
+            return 7
         return 0
     finally:
         try:
