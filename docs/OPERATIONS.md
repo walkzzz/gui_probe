@@ -10,7 +10,7 @@
 pwsh -NoProfile -File scripts\preflight.ps1     # 环境体检，先看有没有 FAIL
 pwsh -NoProfile -File scripts\moon-build.ps1    # 构建 cli + 放置 uia_bridge.dll
 pwsh -NoProfile -File scripts\p0-accept.ps1     # 最小真机验收（记事本）
-pwsh -NoProfile -File scripts\release-ready.ps1 # 十二项门禁
+pwsh -NoProfile -File scripts\release-ready.ps1 # 十三项门禁
 ```
 
 `preflight` 的 WARN 要读，它对应的正是踩过的坑：PATH 缺 System32（cmd 消失）、

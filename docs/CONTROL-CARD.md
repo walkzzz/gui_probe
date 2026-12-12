@@ -33,7 +33,7 @@
 | G1 | 治理 | 缺陷归因：每条失败要么算产品、要么算测试系统 | `classify_kind` → 判不出 | `unclassified` + `QUALITY_TOP` 只排产品侧 | dashboard |
 | G2 | 治理 | 严重度：先看 blocker，不按出现顺序 | `targets/*.json` 的 `severity` 段 → 排序 | `QUALITY_TOP` 排序，**不影响放行** | dashboard |
 | G3 | 治理 | 环境前置：开跑前条件全部已知 | `preflight.ps1` → 任一 FAIL | `PREFLIGHT_FAIL` → 门禁 `preflight` 红 | loop |
-| G4 | 治理 | 门禁总闸：十二项全绿才允许打 tag | `release-ready.ps1` → 任一非 0 | `RELEASE_READY: NO` | loop |
+| G4 | 治理 | 门禁总闸：十三项全绿才允许打 tag | `release-ready.ps1` → 任一非 0 | `RELEASE_READY: NO` | loop |
 | O1 | 组织 | 卡本身会过期 | `reviewed` 字段 → 超 90 天 | 只报警告，不阻断 | dashboard |
 
 7 条 loop、8 条 dashboard。这个比例是 0.1.38 之后才诚实的：在此之前是 12/3，但那 12 条里有 5 条的动作根本不在发版路径上（见下一节）。**数字变难看，是因为以前那个数字是假的。**

@@ -9,6 +9,32 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.52] - 2026-12-12
+
+P44：没报错，不等于跑的是我的代码。
+
+线索是一句反复出现的噪声：从 `draft/_exp` 目录跑任何 Python，stdout 头两行永远是
+
+```
+old uniq 17  new uniq 17
+old groups: [...]
+```
+
+查过四轮都记成"草稿目录噪声，来源不明"。这一版把它钉死了：那里有个草稿脚本叫 `grp.py`，而 `grp` 是标准库模块名（POSIX 组数据库）。`pathlib` 的 `_local.py` 在 Windows 上也会去 `import grp`，命中这个文件——于是**每个从这个目录启动的进程都执行了那段草稿代码**，`pages.hist` 为空时还会 `IndexError` 直接崩掉。
+
+这类错误最难查的地方在于它**长得像工具自己的输出**：不抛错、不中断、格式还挺像。
+
+- 改名让开（`grp.py` → `uniq_compare.py`），先把噪声消掉——但改名只是止血。
+- 新增第 13 项门禁 `shadow`：`tools/check_shadow.py` + `scripts/check-shadow.ps1`。仓库里不许有与 `sys.stdlib_module_names` 同名的 `.py` 或带 `__init__.py` 的包目录；草稿区只打 `SHADOW_WARN`，不拦发版；以 `_` 开头是有意让开（`_grp.py` 不算撞）；确有正当理由必须进 `ALLOW` 并写理由。
+- 三条路径都验过：正常 `SHADOW_OK` 退出 0；仓库里放一个 `tools/grp.py` → `SHADOW_FAIL n=1` 指出路径、退出 1；草稿区放 `draft/_exp/grp.py` → 只 `SHADOW_WARN`、退出 0。`draft` 从"必须失败"的那一遍里排除，否则同一处撞名会同时算失败和警告，读的人分不清该不该拦。
+- 契约测试 7 条（86 → 93）：模块/包两种形态、`__init__.py` 有无的区别、`_` 前缀豁免、`ALLOW` 必须显式、缓存目录跳过。其中一条专门钉 `STDLIB` 表本身不许退化成空集——表空了这条门禁会永远绿。
+
+**同版把一个假设验掉了**：窗口尺寸会不会也冒充页面身份？同一进程、同一文档，把窗口在 1688×989 / 1280×800 / 1100×700 / 900×620 之间来回改（4 次改尺寸、5 次快照），根页始终 **155 节点、签名 `c51e0b235145`**，唯一签名数 1。结论：尺寸只影响布局，不进控件树，因此不需要为"窗口多大"设准入条件。`index.json` 记 `rect` 只是让证据能说清当时的起点。
+
+实测：`SHADOW_OK checked=C:\forGUI\gui-probe warn=0 allow=0`；门禁从十二项变十三项，`deny-warn / version / sleep / md-links / control-card / bridge / tests / **shadow** / evidence / preflight / coverage / site / replay`。
+
+诚实边界：这条门禁只扫**文件名**，扫不出"同名但不在导入路径上"之外的注入方式（`PYTHONPATH`、`.pth` 文件、`sitecustomize.py` 都能干同样的事）。它拦的是本机最常见的那一种；真按恶意算，静态扫描永远不够。
+
 ## [0.1.51] - 2026-12-11
 
 P43：同一个页面的两个状态，不是两个页面。

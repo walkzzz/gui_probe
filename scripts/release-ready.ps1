@@ -90,6 +90,9 @@ Invoke-Gate "md-links" "scripts/check-md-links.ps1" @()
 Invoke-Gate "control-card" "scripts/check-control-card.ps1" @()
 Invoke-Gate "bridge" "scripts/check-bridge.ps1" @()
 Invoke-Gate "tests" "scripts/check-tests.ps1" @()
+# 名字劫持：CWD 里的 grp.py 会让 `import grp` 跑到草稿脚本上，安静地跑别人的代码。
+# 它不报错，只污染输出——按行解析报告的脚本会因此读到假数据，所以要在发版前扫一遍。
+Invoke-Gate "shadow" "scripts/check-shadow.ps1" @()
 
 # 证据：产品层不在这十项里跑（真机 UI 一轮 15 分钟，CI 也没有桌面会话），
 # 于是"产品层三天没跑 / 跑红了"都能让门禁照样 YES——控制卡 T2/T3/R1 都成了摆设。

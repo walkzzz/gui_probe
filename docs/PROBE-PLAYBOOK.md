@@ -27,7 +27,7 @@
 | 5 | 全量采集 | `$py tools\pages.py --target <n> --max-sub 0 --out draft/integrations/<n>/pages` | `PAGES_OK pages=N uniq=M`；`index.json` 里 `partial=false`、`unopened=0`、`skipped={}`、`coverage` 每类都满 |
 | 6 | 测试点 | `$py tools\testpoints.py --pages <上面那个目录> --app <n> --out-md docs/plans/<n>-pages.md` | 每页至少 1 条；"缺口"一节写的是"没采"，不是"不存在" |
 | 7 | 套件 + 收尾 | `scripts\test-product.ps1 -Target <n> -MaxSub 0` | `EVIDENCE ... passed=N/N dirty=false sut=...`，末行 `PRODUCT_PASS ... leftover=0` |
-| 8 | 门禁 | `pwsh -NoProfile -File scripts\release-ready.ps1` | 十二项全 PASS，末行 `RELEASE_READY: YES`；evidence 行带 `cross=report+ledger+trend` |
+| 8 | 门禁 | `pwsh -NoProfile -File scripts\release-ready.ps1` | 十三项全 PASS，末行 `RELEASE_READY: YES`；evidence 行带 `cross=report+ledger+trend` |
 
 纳门禁时给 `scripts\integrations-accept.ps1` 加 `-With<Name>`；默认不开，它会独占前台十几分钟。
 
@@ -70,7 +70,9 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 
 倒过来（先跑后提交）的后果：证据里 `sha` 指向旧 HEAD，实际跑的是"HEAD + 没入库的改动"，提交后谁也复现不出来，而证据上端端正正一个干净 sha。
 
-门禁十二项：`deny-warn / version / sleep / md-links / control-card / bridge / tests / evidence / preflight / coverage / site / replay`。
+门禁十三项：`deny-warn / version / sleep / md-links / control-card / bridge / tests / shadow / evidence / preflight / coverage / site / replay`。
+
+`shadow` 查的是"名字劫持"：CWD 里有 `grp.py` 这种与标准库同名的文件时，`import grp` 会执行它——不报错、不中断，只把别人的输出混进你的报告。本项目的工具全是按行解析报告的，所以这一类安静的错误必须拦在发版之前。
 
 `-SkipXxx` 只给 CI 用（没有真机证据的环境）。**被 `-SkipEvidence` 绕过去的产品层门禁，比没有门禁更危险**——它还挂着绿牌。
 
