@@ -16,6 +16,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .windowmarks import is_self_window_title
+
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / "_build" / "native" / "debug" / "build" / "cli" / "cli.exe"
@@ -272,6 +274,41 @@ class Probe:
         except Exception:  # noqa: BLE001
             return ""
 
+    def blocker_is_own_console(self) -> bool:
+        """占着前台的，就是本进程自己的那个控制台窗口吗？
+
+        这是"谁抢了前台"的**量出来的**答案，不是猜的：`GetConsoleWindow()` 给的是
+        本进程挂着的控制台句柄，和前台句柄一比就知道。0.1.52 那次四条红全是这样来的
+        ——跑产品层的同时有人在同一个终端里敲命令，工具却按"产品缺陷"记了账。
+        """
+        try:
+            u = ctypes.windll.user32
+            fg, own = u.GetForegroundWindow(), u.GetConsoleWindow()
+            return bool(fg and own and fg == own)
+        except Exception:  # noqa: BLE001
+            return False
+
+    def yield_own_console(self) -> str:
+        """"占着前台的是我们自己人"时，让自己让开——只动自己的控制台。
+
+        为什么不叫"重试到成功"：这不消耗点击重试预算，也不碰别人的窗口。
+        别人的窗口（授权弹窗、虚拟机）一概不动，那要靠人去处置，工具只负责点名。
+        返回实际动作，给上层记账用：`own-console` / `self-title` / 空。
+        """
+        title = self.foreground_title()
+        if self.blocker_is_own_console():
+            try:
+                u = ctypes.windll.user32
+                u.ShowWindow(u.GetConsoleWindow(), 6)      # SW_MINIMIZE
+                time.sleep(0.2)
+                return "own-console"
+            except Exception:  # noqa: BLE001
+                pass
+        if is_self_window_title(title):
+            # 是同类窗口但不在本进程句柄上（例如另一个终端）：只记事实，不动别人的窗口。
+            return "self-title"
+        return ""
+
     def wait_nodes(self, min_nodes: int, timeout: float = 12.0, tag: str = "wait") -> "Snap":
         """等到控件树长到 min_nodes 个节点。
 
@@ -393,7 +430,10 @@ class Probe:
             d["front"] = front
             if not front and d["blind"] < 2:
                 # 抬前台被拒：那一下很可能点到别的窗口上了。重抬再点，不消耗重试预算。
+                # 重抬之前先看"占着的是不是自己人"——是的话让自己的控制台让开一次。
+                # 不是的话什么都不动：别人的窗口（授权弹窗、虚拟机）靠人处置。
                 d["blind"] += 1
+                d["yield"] = self.yield_own_console()
                 self.focus()
                 continue
             if not front:
@@ -401,9 +441,13 @@ class Probe:
                 # （实测会点进 VMware 的虚拟机窗口，把前台彻底抢走——越点越糟）。
                 # 当场报关，让上层按 front_refused 处置，而不是用一串无效点击换一份坏资产。
                 self.last_blocker = self.foreground_title()
+                own = 1 if (self.blocker_is_own_console()
+                            or is_self_window_title(self.last_blocker)) else 0
+                # own=1 是给度量层用的**量出来的**证据：这一条红该记在操作者身上，
+                # 不是产品。没有它，quality 只能靠标题认人，认得不准就冤枉产品。
                 raise ProbeError(
                     f"click_at 抬不起前台（{self.last_blocker or '未知窗口'} 占着），"
-                    f"拒绝盲点 auto={auto} name={name}")
+                    f"拒绝盲点 auto={auto} name={name} own={own}")
             time.sleep(0.3 if i == 0 else 0.5)
             after = self.snap("at")
             if after.nodes < 20:                     # 点完树塌了（窗口被别的窗口压住）

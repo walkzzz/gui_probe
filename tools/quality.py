@@ -26,6 +26,11 @@ import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+# 判"占着前台的是不是自己人"只有一处定义（integrations/gpkit/windowmarks.py），
+# 采集层与度量层共用：两份特征词表一定会有一份落后。
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "integrations"))
+from gpkit.windowmarks import is_self_window_title  # noqa: E402
+
 # 分层：按"跑一次要多久、要不要真窗口"分，不按目录好看分。
 LAYERS = {
     "contract": "契约（纯函数，秒级，无窗口）",
@@ -124,11 +129,15 @@ BUCKET_PAGE = "page_missing"          # 切页没落到目标页
 BUCKET_INSTANCE = "instance_left"     # 实例没关干净
 BUCKET_TIMEOUT = "timeout"            # 超时/负载
 BUCKET_ASSERT = "assert_other"        # 普通断言失败：最可能是产品
+BUCKET_FRONT_REFUSED = "front_refused"  # 抬两次都拿不回前台，拒绝盲点（外部窗口占着）
+BUCKET_FRONT_SELF = "front_self"      # 同上，但占着的是我们自己/操作者的终端
 BUCKET_UNKNOWN = "unknown"            # 未归因
 
 BUCKET_OWNER = {
     BUCKET_TREE: "采集层：先抬前台再等树，等不到判红",
     BUCKET_NO_FRONT: "环境：有别的窗口在抢前台",
+    BUCKET_FRONT_REFUSED: "环境：有窗口占着前台且抬不回来（按 blocker 处置：授权弹窗点允许，虚拟机关掉）",
+    BUCKET_FRONT_SELF: "操作者：占着前台的是我们自己的终端——跑产品层时把机器让出来",
     BUCKET_CLICK_MISS: "定位：快照坐标与点击时刻不一致",
     BUCKET_NO_LAYER: "SUT 或判据：树变了但结构没变，先看判据是不是太松",
     BUCKET_NOT_CLOSED: "收尾：ESC 收不回浮层",
@@ -139,10 +148,36 @@ BUCKET_OWNER = {
     BUCKET_UNKNOWN: "未归因：失败信息里没有可识别的形态",
 }
 
+# 这些桶的红落在"测试系统/环境"上，不指向产品。桶名已经把责任人写死了，
+# 就不该再靠"消息里有没有某个词"去猜——两套判据并存时，总有一套会落后。
+# 故意不含 `click_no_layer`：它天生歧义（"弹层没开"和"判据太松"同形），
+# 按"宁可漏判成 product 也不要漏判成 infra"留白。
+INFRA_BUCKETS = frozenset({
+    BUCKET_TREE, BUCKET_NO_FRONT, BUCKET_FRONT_REFUSED, BUCKET_FRONT_SELF,
+    BUCKET_CLICK_MISS, BUCKET_NOT_CLOSED, BUCKET_PAGE, BUCKET_INSTANCE, BUCKET_TIMEOUT,
+})
+
 # `test_sub_panel_opens` 的失败元组：(i, added, removed, changed, nodes, same_sig, front, blind)
 # front/blind 是 0.1.39 才加的，老账本里只有前 6 位，所以后两位可选。
 _TRIES_RE = re.compile(r"\((\d+), (\d+), (\d+), (\d+), (\d+), (True|False)"
                        r"(?:, (True|False), (\d+))?\)")
+
+
+def _own_blocker(message: str) -> bool:
+    """这条"抬不起前台"的红，是不是我们自己/操作者造成的。
+
+    两条证据，强证据优先：
+    1. `own=1`——采集层当场量过：占着前台的那个窗口就是本进程的控制台句柄；
+    2. 标题特征——`own` 字段是 0.1.53 才有的，老账本与别的产品产出的消息里没有它，
+       只能退回看标题（"管理员: Windows PowerShell" 之类）。
+    认不出就返回 False：宁可算环境，也不要替操作者开脱。
+    """
+    if re.search(r"own=(1|true|yes)\b", message, re.I):
+        return True
+    m = re.search(r"抬不起前台（([^）]*)", message)
+    if not m:
+        return False
+    return is_self_window_title(m.group(1).replace("占着", ""))
 
 
 def failure_bucket(message: str) -> str:
@@ -158,6 +193,13 @@ def failure_bucket(message: str) -> str:
     mw = re.search(r"why=([a-z_]+)", m)
     if mw and mw.group(1) in BUCKET_OWNER:
         return mw.group(1)
+    # "抬不起前台"分成两桶：占着的是**我们自己的终端**时，红在操作者身上（跑的时候别动机器）；
+    # 是别人的窗口时，红在环境身上（弹窗点允许、虚拟机关掉）。两者处置完全不同，
+    # 而 0.1.52 那次把四条都记成了产品缺陷——因为这两种形态当时还不存在。
+    if "抬不起前台" in m or "拒绝盲点" in m:
+        if _own_blocker(m):
+            return BUCKET_FRONT_SELF
+        return BUCKET_FRONT_REFUSED
     if "UIA 已塌回壳体" in m or "无障碍树里没有" in m:
         return BUCKET_TREE
     # 连标签页（rbtab-*）都定位不到，说明 DOM 层整个没出来，不是"这个控件不存在"
@@ -214,12 +256,18 @@ def classify_kind(test: str, message: str, flaky: set[str]) -> tuple[str, str]:
 
     判据只有两条，宁可漏判成 product 也不要漏判成 infra：
       1. 这条用例在近几轮里既过又挂（flaky）→ 同一个输入两种结果，先怪测试系统；
-      2. 失败信息里出现基础设施特征（切页没切过去、定位不到节点、窗口丢了、超时）——
-         这类失败在任何产品上都可能发生，说明不了产品坏了。
+      2. 失败形态属于"基础设施桶"（切页没切过去、定位不到节点、窗口丢了、前台被别人占着、超时）
+         ——这类失败在任何产品上都可能发生，说明不了产品坏了。
     其余一律算 product：把真缺陷误判成"工具问题"是最坏的假绿。
     """
     if _short_id(test) in {_short_id(x) for x in flaky}:
         return KIND_INFRA, "flaky：近几轮既过又挂"
+    # 先从消息里认出形态，再让形态决定归谁：桶名已经把责任人写死了，不重新猜一遍。
+    # 0.1.52 的教训——形态判据（failure_bucket）与归属判据（这里）各写一套，于是
+    # "抬不起前台"在桶上记成 unknown、在归属上落到 product，台账里凭空多出 4 条产品缺陷。
+    bucket = failure_bucket(message)
+    if bucket in INFRA_BUCKETS:
+        return KIND_INFRA, f"形态={bucket}（{BUCKET_OWNER[bucket]}）"
     for m in INFRA_MARKERS:
         if m in message:
             return KIND_INFRA, f"失败信息命中基础设施特征「{m}」"
@@ -725,9 +773,12 @@ def main() -> int:
     sev_count = {k: 0 for k in SEV_ORDER}
     for d in open_def:
         sev_count[d.get("severity") or SEV_UNRATED] = sev_count.get(d.get("severity") or SEV_UNRATED, 0) + 1
-    # 只排产品侧：infra 的红不该抢在真缺陷前面
-    top = sorted([d for d in open_def if d.get("kind") == KIND_PRODUCT],
-                 key=lambda d: -SEV_ORDER.get(d.get("severity") or SEV_UNRATED, 0))[:3]
+    # 只排产品侧：infra 的红不该抢在真缺陷前面。
+    # 名字不与下面 f 归因那个 `fb_top` 冲突——0.1.53 之前两处都叫 `top`，
+    # 而"f 刚好 ready 且非零"时才走到归因分支，于是那条打印路径从来没被跑过，
+    # 一跑到就 `'tuple' object has no attribute 'get'`。同一个变量两个含义，就是两颗雷。
+    top_defects = sorted([d for d in open_def if d.get("kind") == KIND_PRODUCT],
+                         key=lambda d: -SEV_ORDER.get(d.get("severity") or SEV_UNRATED, 0))[:3]
     new_n = sum(1 for d in ledger["defects"].values() if d["first_seen"] == now)
     new_prod = sum(1 for d in ledger["defects"].values()
                    if d["first_seen"] == now and d.get("kind") == KIND_PRODUCT)
@@ -818,9 +869,9 @@ def main() -> int:
         print(f"STATE 判据段 epoch={fl['epoch'][:7]} 同段轮数={fl['runs']}（跨段不合并算 f）")
     # 归因：f 是个比例，比例不告诉人该动哪层。按失败形态分开数，才谈得上处置。
     if fl["ready"] and fl["flaky"]:
-        top = sorted(fl["buckets"].items(), key=lambda kv: (-kv[1], kv[0]))[:3]
-        print("STATE f 归因 " + " ".join(f"{k}={v}" for k, v in top)
-              + f" → {BUCKET_OWNER.get(top[0][0], BUCKET_OWNER[BUCKET_UNKNOWN])}")
+        fb_top = sorted(fl["buckets"].items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        print("STATE f 归因 " + " ".join(f"{k}={v}" for k, v in fb_top)
+              + f" → {BUCKET_OWNER.get(fb_top[0][0], BUCKET_OWNER[BUCKET_UNKNOWN])}")
         if fl["buckets"].get(BUCKET_UNKNOWN) and fl["legacy_runs"]:
             print(f"STATE_NOTE {fl['legacy_runs']}/{fl['runs']} 轮记录早于形态归因"
                   f"（0.1.40 起才存 buckets），这些轮次的失败只能记 unknown；"
@@ -879,7 +930,7 @@ def main() -> int:
     if open_infra:
         print(f"QUALITY_NOTE {open_infra} 条未修缺陷属 test-infra（测试系统自身不稳，"
               f"不算产品缺陷）；new 里 product={new_prod}/{new_n}")
-    for d in top:
+    for d in top_defects:
         if (d.get("severity") or SEV_UNRATED) == SEV_UNRATED:
             continue
         print(f"QUALITY_TOP {d['id']} {d['severity']} {d['test']}（{d.get('severity_reason', '')}）")

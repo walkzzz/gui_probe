@@ -9,6 +9,36 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.53] - 2026-12-14
+
+P45：红灯归因错了——前台被我自己的终端抢走，被记成产品缺陷。
+
+0.1.52 第一轮证据跑出 `4 failed, 25 passed`，四条消息都是同一句：
+
+```
+gpkit.gp.ProbeError: click_at 抬不起前台（管理员: Windows PowerShell 占着），拒绝盲点
+```
+
+是我在套件跑的时候在同一台机器上敲命令，把前台抢走了。采集层的判断是对的——前台不是被测程序，就不按坐标盲点，宁可红也不假绿。**错的是下一层**：质量工具把这 4 条记成 `QUALITY product=4 defects_new=4 severity major=1 minor=3`，于是我的终端变成了产品身上的一个 major 缺陷。第二轮全程不碰机器，29/29 全绿，同 4 条又被记成"不稳定用例"。
+
+这就是"指标没有改变任何决策"的典型：读数变了，处置没变，反而往缺陷账本里灌了 4 条假账。
+
+- 新增 `integrations/gpkit/windowmarks.py`：`SELF_WINDOW_MARKERS`（powershell/pwsh/命令提示符/windows terminal/conhost/gui-probe/probe-run…）+ `is_self_window_title()`。**采集层与度量层共用同一份特征表**，各写一份迟早对不上。空标题一律不算自己人。
+- `tools/quality.py` 新增两个桶：`front_refused`（拒绝盲点，前台被别的窗口占着）与 `front_self`（占着的是我自己人）。`INFRA_BUCKETS` 是冻结集合，命中即判 `test-infra`；`click_no_layer` **故意不进**这个集合——那可能是真点错了地方，不能靠归类洗掉。
+- `classify_kind()` 改成**先认形态再判归属**：先 `failure_bucket()`，落在 `INFRA_BUCKETS` 就判 infra 并写明 `形态=<bucket>（<owner>）`，再退回旧的子串匹配，最后才是 product。旧顺序是"先看关键词"，于是同一句消息的归属取决于哪个关键词先被匹配到。
+- 采集层不再靠事后猜标题：`gp.py` 新增 `blocker_is_own_console()`（`GetForegroundWindow() == GetConsoleWindow()`），挡我的是不是我自己的控制台，**当时就知道**，写进异常消息 `own=1`。质量层先读 `own=`，没有这个字段的老消息才退回标题特征。**归因证据要在事发时留下，不能靠事后从文案里猜。**
+- `yield_own_console()`：只在"挡我的是本进程自己的控制台"时把自己最小化（`ShowWindow(SW_MINIMIZE)`），别人的窗口一概不碰——观测者没有资格动别人的桌面。同类标题但不属于本进程的，只记 `self-title`，不动手。
+- 契约测试 10 条（`test_defect_attribution.py`），真机消息原样留样：`own=` 压过标题、老消息无 `own` 退回标题、两种前台红都判 infra、`why=no_front` 同样 infra、`click_no_layer` 仍判 product、普通断言仍 product。
+
+**同版修掉一个一直没被跑到的崩溃**：`main()` 里 `top` 一个名字两处用——第一处是"最该先看的三条产品缺陷"，第二处是"f 的形态前三"。第二处只在 **f 刚好攒够 3 轮且非零** 时才赋值，于是它把第一处覆盖成元组列表，后面 `for d in top:` 当字典用，抛 `AttributeError: 'tuple' object has no attribute 'get'`。也就是说：这条打印路径在真机上**从来没被执行过**，第一次走到就崩。0.1.52 的 f 是 `n=2/3`（未 ready），恰好绕开了它。
+
+- 两个名字分开（`top_defects` / `fb_top`），并把这条链纳入测试：新增 `integrations/pytest/test_quality_report.py`，造一份最小账本（同判据段 3 轮、一条用例既过又挂）让 f 进入 ready 且非零，把 `main()` 跑到底，断言退出码 0。**负向验过**：把两个名字都退回 `top`，这条测试立刻红在 `quality.py:934`；改回来就绿。
+- 教训记进判据第 36 条：**报告生成路径也属于"要被真跑一次"的东西**。测试只盖到计算、不盖到打印，等于把最外层那一步留给运气。
+
+实测：`104 passed`（93 + 10 归因 + 1 报告链）。归因口径的两条真消息在测试里原样保留，改文案会红。
+
+诚实边界：`own=` 只认"本进程自己的控制台窗口"。若抢前台的是另一个 PowerShell（不是我启动的）、或是 IDE 的集成终端、或是任何别的应用，采集层仍然只会"拒绝盲点"而不会让开，质量层只能靠标题特征判 infra——这类窗口**一律不碰**，宁可让这一轮红着等人来看。识别"谁抢的"不是探针该有的权力，说清"不是我干的"才是。
+
 ## [0.1.52] - 2026-12-12
 
 P44：没报错，不等于跑的是我的代码。
