@@ -9,6 +9,25 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.55] - 2026-12-17
+
+P47：收掉那个"两个页数"的债——并存的口径迟早被按错的那个用掉。
+
+0.1.54 之前的采集末行是 `PAGES_OK pages=24 uniq=23`，同一轮另外还有 `PAGES_UNIQUE pages=24 key=23`。同一次采集、两个"页数"。当年不改它的理由是"不打断既有日志解析"，于是它作为债挂在 CHANGELOG 里挂了一版：每次读报告都要先想起"以哪个为准"。
+
+- `gpkit.page.pages_ok_line(rep, partial, tail)`：页数只认二级键，`PAGES_OK pages=N keys=K sig=S`。`keys` 与 `PAGES_UNIQUE key=` **同源**（都来自 `collision_report()["keys"]`），`sig` 降级成"整树签名种数"，只用于看同构子页这类诊断，不再冒充页数。算式只在这一个函数里，`tools/pages.py` 只负责拼尾巴（`subs/tips/retry/scrolled/out`）。
+- `scripts/test-product.ps1` 的解析同步改成 `pages=(\d+) keys=(\d+) sig=(\d+)`，转述行也打 `keys=`。
+- `pages.md` 的标题行从"去重后 N 种结构"改成"按二级键 K 页；整树签名 S 种，只作诊断"。
+- 契约测试 6 条（`test_pages_ok_line.py`）：页数等于键数而不是签名数、行里不许再出现 `uniq=`、与 `PAGES_UNIQUE` 同源、`partial` 直写 true/false、尾巴只追加、键合并却没有 `dedup` 时必须计入 `collide`。
+
+**真机验过**，不是只跑单测：`--max-sub 1 --max-tips -1` 实采一轮（11 页），`PAGES_UNIQUE pages=11 key=10 sig=10` 与 `PAGES_OK pages=11 keys=10 sig=10`——两个数相等；`expected=1`（根页与"开始"标签页是同一页），`collide=0`。
+
+这一版的判据是第 39 条：**同一个数有两个名字，读的人必然选错那个大的。** 收口的方式不是"两个都打、注明以谁为准"，而是删掉旧名字。并存口径的代价不是多一个数，是每次读都要重做一次判断——判断会漏、会忘，也会被下一个读报告的人推翻，而按错的那个数做的决定不会有任何红灯提醒。
+
+实测：`121 passed`（115 + 6）。
+
+诚实边界：`keys` 只在"增量签名可用"时分得开子页；没有增量的老资产仍退回整树签名，此时 `keys` 与 `sig` 会相等——那是数据没有信息，不是口径又合并了（`PAGES_UNIQUE` 里 `expected`/`collide` 会说明是哪一种）。
+
 ## [0.1.54] - 2026-12-17
 
 P46：归因错了，账本不会自己回头——新判据只对新缺陷生效，等于没生效。
@@ -30,7 +49,7 @@ P46：归因错了，账本不会自己回头——新判据只对新缺陷生�
 - `test-product / test-gui / check-shadow / preflight / new-target / integrations-accept / release-ready / store-artifacts` 全部改走它；失败时把每个候选与原因打出来（`tried=…`），别让人猜。
 - 契约测试 3 条（`test_python_resolution.py`）：脚本里不许出现写死的运行时路径、解析器必须按"能 import"判、关键脚本必须走统一解析。
 
-实测：`112 passed`（104 + 8 重判 + 3 解析）。
+实测：`112 passed`（104 + 8 重判；3 条解析测试写完了但那一轮没带上，实为 115）。（订正于 0.1.55：原写"104 + 8 + 3"多算了一次，`test_quality_report.py` 的 1 条早已在 104 里。）
 
 诚实边界：`LEDGER_REV` 只能订正"原话里还留着形态证据"的记录。更早的账本只有归一化后的 `signature`，若当时截断到 200 字符之外的部分正好含 `own=`，就判不出来——这类会原样留着，不会被动。
 

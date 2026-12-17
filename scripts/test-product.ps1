@@ -257,13 +257,14 @@ try {
       Write-Output $capOut
       exit 4
     }
-    if ($capOut -notmatch "PAGES_OK pages=(\d+) uniq=(\d+)") {
+    if ($capOut -notmatch "PAGES_OK pages=(\d+) keys=(\d+) sig=(\d+)") {
       Write-Output "HARNESS_FAIL target=$Target reason=capture"
       Write-Output ("  旧资产未删：{0}（恢复：Move-Item '{0}' '{1}' -Force）" -f $pagesBak, $pagesDir)
       Write-Output $capOut; exit 4
     }
     $pages = [int]$Matches[1]
-    Write-Output ("  capture pages={0} uniq={1}" -f $pages, $Matches[2])
+    # 页数报 keys（与 PAGES_UNIQUE key= 同源），sig 只作诊断——两个"页数"并存过一版，读的人必然选错。
+    Write-Output ("  capture pages={0} keys={1} sig={2}" -f $pages, $Matches[2], $Matches[3])
     # 采集把"没打开"的入口逐条记进 index.json，但采集的 stdout 只有失败时才整段回显。
     # 传感器打出来的那一行如果没人转述，等于没装：判"重采还是改判据"的人只会看到
     # partial=true，看不到原因。这里把那一行原样转出来（0 条也转，绿的时候要能看见"0"）。

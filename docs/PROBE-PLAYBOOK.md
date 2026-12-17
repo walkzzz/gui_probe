@@ -25,7 +25,7 @@
 | 2 | 首次绑定目标 | `cli desk-launch path:<exe>` | `OK pid=<窗口pid> root=... launcher=<pid>`，两个 pid 都要记 |
 | 3 | 探深度，看见业务控件 | `cli desk-snap <pid> <raw.json> <model.txt> <depth>` | model 里出现**业务控件**（按钮/输入框/树项），不是只有 Pane/Header 外壳 |
 | 4 | 写档案 | `scripts\new-target.ps1 -Name <n> -App "path:<exe>"` 再手改 | `targets/<n>.json` 能被 `gpkit.target.load_target` 回读；`min_nodes` 不超过实测节点数的一半 |
-| 5 | 全量采集 | `$py tools\pages.py --target <n> --max-sub 0 --out draft/integrations/<n>/pages` | `PAGES_OK pages=N uniq=M`；`index.json` 里 `partial=false`、`unopened=0`、`skipped={}`、`coverage` 每类都满 |
+| 5 | 全量采集 | `$py tools\pages.py --target <n> --max-sub 0 --out draft/integrations/<n>/pages` | `PAGES_OK pages=N keys=K sig=S`（`keys` 与 `PAGES_UNIQUE key=` 同源）；`index.json` 里 `partial=false`、`unopened=0`、`skipped={}`、`coverage` 每类都满 |
 | 6 | 测试点 | `$py tools\testpoints.py --pages <上面那个目录> --app <n> --out-md docs/plans/<n>-pages.md` | 每页至少 1 条；"缺口"一节写的是"没采"，不是"不存在" |
 | 7 | 套件 + 收尾 | `scripts\test-product.ps1 -Target <n> -MaxSub 0` | `EVIDENCE ... passed=N/N dirty=false sut=...`，末行 `PRODUCT_PASS ... leftover=0` |
 | 8 | 门禁 | `pwsh -NoProfile -File scripts\release-ready.ps1` | 十三项全 PASS，末行 `RELEASE_READY: YES`；evidence 行带 `cross=report+ledger+trend` |
@@ -104,7 +104,7 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 | 整条流水线突然 `ADMIT_FAIL reason=python-missing`（YAML 代码没动） | 平台重建了运行时，`sandbox_runtime\bases\<hash>` 换了名字 | 看报错里的 `tried=…`；设 `GP_PYTHON` 或让 `scripts\_python.ps1` 兜底扫描。脚本里不许写死运行时路径 |
 | 模态对话框那个入口"点了没反应" | 打开时主树被裁（155→71），要求"节点数增加"的判据把它判成没开 | 判据用"节点数变了"（`!=`），不用"变多" |
 | 某入口被判"不在树里" | 其实是判据先否了它，后续才对不上 | 不带流程单点一次做对照，再决定写不写"产品限制" |
-| 页数齐、签名齐、`partial=false` | 5 个结构相同的下拉共用一个签名，实际只分得清 6 种 | 看 `uniq` 与 `coverage` 的比值；子页用**增量签名**（相对父页新增了什么），别用整树签名 |
+| 页数齐、签名齐、`partial=false` | 5 个结构相同的下拉共用一个签名，实际只分得清 6 种 | 看 `keys`（页数）与 `coverage` 的比值；子页用**增量签名**（相对父页新增了什么），别用整树签名 |
 | 状态栏/顶栏那几页采到了，但内容像是别的 tab | 采它们之前"回首页"点完没验，`wait_until` 超时返回的仍是上一个 tab | 回首页要点一次验一次 body；采完检查页面身份，`index.json` 的 `wrong_ctx` / `home_lost` |
 | 同一页的图标按钮，今天 17 个都取到提示、明天 8 个说"没气泡" | 悬停那一次没赶上，被写成了"这个按钮没内容" | 另起进程同页连做三轮对照；取不到就重试一次，看末行 `retry=N` |
 | 截图校验连轮报 `SUSPECT`，打开看却又挑不出毛病 | 页里有滚动容器，滚出视口的项在树里有坐标、屏幕上没有；`out_of_window > 0` 被当成了"树与屏幕不一致" | 看 `interactive` 与 `flat`：`flat=0` 就说明可见的可点节点都画出来了，这类应记 `SCROLLED` 并附 `outside=N`，不该叫 `SUSPECT` |
@@ -133,7 +133,7 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 | 跨版本第一轮 `gone=0` 且 `new` 变多 | 旧 `index.json` 只有 `unopened` 字符串，没有 `unopened_detail`，被读成空账本 | 0.1.48 起 `ledger_rows()` 两种字段都读；改采集侧读账本的代码时，先确认它读的是 `ledger_rows()` 而不是 `get("unopened_detail")` |
 | 采集一行没采就退，退出码 6，`CAPTURE_REFUSED reason=recapture-useless` | 已有账本里同一入口同一原因已经犯过，前馈闸拒采 | 看 `PAGES_PRECHECK` 与 `PRE_STRUCTURAL` 行：那是"该改档案/判据"，不是"再跑一遍"；确要重采加 `-ForceRecapture` |
 | `PAGES_PRECHECK verdict=ok ledgers=1` | 只有一轮账本，**没得比**，不是"没复发" | 连着几轮还是 1，去看 `pages.hist/` 是不是被清掉了 |
-| `PAGES_OK uniq=24` 与 `PAGES_UNIQUE key=23` 不一样 | 两个口径：`uniq` 是整树签名的旧数，`key` 是（父页, 增量签名）的二级键 | 以 `PAGES_UNIQUE` 为准；差的那一页多半是同形不同入口（看 `expected`） |
+| `PAGES_OK keys=` 与 `PAGES_UNIQUE key=` 对不上（0.1.55 起不该再发生） | 两处数必须同源；对不上说明有人又加了一个口径 | 看谁在算页数：页数只能来自 `collision_report()["keys"]`，整树签名数是 `sig=`，只作诊断 |
 | `PAGES_UNIQUE collide=1` | 两个不同页连增量签名都一样，判据分不开 | 会让覆盖率虚高，已计入 `partial`；去改 `delta_signature` 或 `targets/` 的导航规则，别改这个数 |
 | 根页节点数在 155/156 之间摆、`sig=` 跟着跳 | 文档被改过，标题旁多挂一个 `已修改`（标题组还左移 27px）。这是**会话状态**，不是页面身份 | 0.1.51 起档案的 `volatile` 把它排除在签名外；真要看起点脏没脏，看 `PAGES_BASELINE volatile=`。若某个新产品的状态文字没被滤掉，就往 `targets/<n>.json` 的 `volatile` 里加 |
 | `CAPTURE_BLOCKED reason=front_refused blocker=<窗口标题>`（退出码 7） | 有窗口压在 SUT 上面并占着前台，连续 3 个入口都点不进去 | 按 `blocker` 处置：系统授权弹窗点一次「允许」永久生效；虚拟机/用户窗口挪开或最小化。最小化不够时把那台机的窗口关掉——**最小化窗口可能继续占着前台句柄** |

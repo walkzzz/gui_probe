@@ -12,7 +12,8 @@
   pages.md     人读目录（带截图）
   每页 raw.json / model.txt / png / overlay.png
 
-末行：PAGES_OK pages=N uniq=M out=<dir>
+末行：PAGES_OK pages=N keys=K sig=S partial=<bool> … out=<dir>
+     `keys` 是能分开几页（与 `PAGES_UNIQUE key=` 同源），`sig` 只是整树签名种数（诊断）。
 """
 from __future__ import annotations
 
@@ -29,7 +30,8 @@ sys.path.insert(0, str(ROOT / "integrations"))
 
 from gpkit.gp import Probe, ProbeError, model_nodes  # noqa: E402
 from gpkit.page import (body_of, delta_signature, recur_of, recur_summary,  # noqa: E402
-                        collision_report, collision_summary, ledger_rows, precheck_of, precheck_summary,
+                        collision_report, collision_summary, ledger_rows, pages_ok_line,
+                        precheck_of, precheck_summary,
                         recur_window_of, signature, slugify, tip_candidates,
                         unopened_bucket)
 from gpkit.target import load_target  # noqa: E402
@@ -860,7 +862,7 @@ def main() -> int:
 
         md = [f"# {t.name} 页面目录（自动采集）", "",
               f"- 启动目标：`{t.app}`", f"- 控件树深度：{t.depth}",
-              f"- 采集页面：{len(rows)}（去重后 {len(sigs)} 种结构）",
+              f"- 采集页面：{len(rows)}（按二级键 {uniq_rep['keys']} 页；整树签名 {uniq_rep['sig_uniq']} 种，只作诊断）",
               f"- 覆盖：标签页 {cov('tabs')}、功能区下拉 {cov('ribbon_subs')}、"
               f"状态栏下拉 {cov('status_subs')}、顶栏面板 {cov('panels')}"
               + ("（**未采全**：" + "、".join(
@@ -926,14 +928,17 @@ def main() -> int:
             print(f"PAGES_HOME_LOST {msg}")
         for msg in wrong_ctx:
             print(f"PAGES_WRONG_CTX {msg}")
-        print(f"PAGES_OK pages={len(rows)} uniq={len(sigs)} partial={str(partial).lower()} "
-              f"subs={cover['ribbon_subs'][1]}/{cover['ribbon_subs'][0]} "
-              f"tips={sum(len(b.get('got', [])) for b in tips_of.values())} "
-              # 重试次数是悬停传感的健康度：这个数大了说明第一遍悬停不可靠，
-              # 而不是"产品没有提示"。单列出来，别混进 tips 总数。
-              f"retry={sum(len(b.get('retried', [])) for b in tips_of.values())} "
-              # 截图校验的"有解释的黄灯"单独计数：它不该和"真的可疑"混在一起
-              f"scrolled={sum(1 for r in rows if r['verdict'] == 'SCROLLED')} out={out}")
+        # 页数只认二级键（与 PAGES_UNIQUE key= 同源）；sig= 是整树签名种数，只作诊断。
+        # 曾经这里打 uniq=<整树签名数>，于是同一次采集有两个"页数"，读的人必然选错。
+        tail = (
+            f"subs={cover['ribbon_subs'][1]}/{cover['ribbon_subs'][0]} "
+            f"tips={sum(len(b.get('got', [])) for b in tips_of.values())} "
+            # 重试次数是悬停传感的健康度：这个数大了说明第一遍悬停不可靠，
+            # 而不是"产品没有提示"。单列出来，别混进 tips 总数。
+            f"retry={sum(len(b.get('retried', [])) for b in tips_of.values())} "
+            # 截图校验的"有解释的黄灯"单独计数：它不该和"真的可疑"混在一起
+            f"scrolled={sum(1 for r in rows if r['verdict'] == 'SCROLLED')} out={out}")
+        print(pages_ok_line(uniq_rep, partial, tail))
         if blocked["n"] >= 3:
             # 前台被占：这次资产缺页不是产品的问题，也不是"偶发抖动"，是一个具体窗口
             # 挡在前面。单独一个结论 + 单独退出码，让上层别把它记成产品失败，也别

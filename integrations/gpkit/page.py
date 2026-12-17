@@ -235,6 +235,22 @@ def collision_summary(rep: dict) -> str:
                     len(rep.get("collide") or []), len(rep.get("expected") or [])))
 
 
+def pages_ok_line(rep: dict, partial: bool, tail: str = "") -> str:
+    """`PAGES_OK` 那一行：**页数只认二级键**，`sig=` 只是诊断。
+
+    0.1.55 收口的那笔债：这里原先打 `uniq=<整树签名种数>`，于是同一次采集会出现
+    `PAGES_OK uniq=24` 与 `PAGES_UNIQUE key=23` 两个"页数"，读的人必然选错那个大的
+    ——而那个数既把同构的不同下拉并成一页，又把根页/标签页数成两页（`uniq` 两头都错）。
+    现在 `keys=` 与 `PAGES_UNIQUE key=` 同源（都来自 `collision_report`），
+    `sig=` 保留整树签名种数，用来看"同构子页"这种诊断，不再冒充页数。
+    """
+    rep = rep or {}
+    s = ("PAGES_OK pages={0} keys={1} sig={2} partial={3}"
+         .format(rep.get("pages") or 0, rep.get("keys") or 0, rep.get("sig_uniq") or 0,
+                 "true" if partial else "false"))
+    return (s + " " + tail).strip()
+
+
 def precheck_of(ledgers, window: int = 4) -> dict:
     """采集**开始之前**先算一遍：这次再采，值不值。
 
