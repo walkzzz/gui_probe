@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "exported_at": "2026-12-17T02:23:20Z",
+  "exported_at": "2026-12-17T03:20:49Z",
   "db": "data/gui_probe.db",
   "counts": {
-    "runs": 85,
-    "gates": 899,
-    "artifacts": 315
+    "runs": 86,
+    "gates": 912,
+    "artifacts": 319
   },
   "runs": [
     {
@@ -1193,6 +1193,20 @@
       "host": "CHINAMI-LICJBPU",
       "started_at": "2026-12-17T10:23:20+08:00",
       "finished_at": "2026-12-17T10:23:20+08:00",
+      "status": "pass",
+      "total": 0,
+      "passed": 0,
+      "summary": "release-ready: 13 gates, 0 failed"
+    },
+    {
+      "id": 86,
+      "run_uid": "20261217T112049-release-ready-cd97c77",
+      "stage": "release-ready",
+      "git_commit": "cd97c77",
+      "git_dirty": 0,
+      "host": "CHINAMI-LICJBPU",
+      "started_at": "2026-12-17T11:20:49+08:00",
+      "finished_at": "2026-12-17T11:20:49+08:00",
       "status": "pass",
       "total": 0,
       "passed": 0,
@@ -7492,6 +7506,97 @@
       "passed": 1,
       "detail": "",
       "ts": "2026-12-17T10:23:20+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "deny-warn",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "version",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "sleep",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "md-links",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "control-card",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "bridge",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "tests",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "shadow",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "evidence",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "preflight",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "coverage",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "site",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "name": "replay",
+      "passed": 1,
+      "detail": "",
+      "ts": "2026-12-17T11:20:49+08:00"
     }
   ],
   "artifacts": [
@@ -10014,6 +10119,38 @@
       "bytes": 3108,
       "sha256": "47d31421f6675fa766b980bae7930e494d301c59d305d68866c502df5e9f8fc0",
       "created_at": "2026-12-17T10:23:20+08:00"
+    },
+    {
+      "run_id": 86,
+      "kind": "wire",
+      "path": "draft/_gates/coverage.txt",
+      "bytes": 434,
+      "sha256": "1d8d9d9d09c948933e929363b97f7aba93c3dc0c571ee8fcd52b2a0e0b1633cd",
+      "created_at": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "kind": "report",
+      "path": "tests/golden/p0-report.json",
+      "bytes": 1262,
+      "sha256": "d3c97766d7f54aaab146c880b4c6f9a0d1f096f403bd88ff06722a7150d5c348",
+      "created_at": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "kind": "wire",
+      "path": "draft/_p1/compare/run_a.txt",
+      "bytes": 3108,
+      "sha256": "47d31421f6675fa766b980bae7930e494d301c59d305d68866c502df5e9f8fc0",
+      "created_at": "2026-12-17T11:20:49+08:00"
+    },
+    {
+      "run_id": 86,
+      "kind": "wire",
+      "path": "draft/_p1/compare/run_b.txt",
+      "bytes": 3108,
+      "sha256": "47d31421f6675fa766b980bae7930e494d301c59d305d68866c502df5e9f8fc0",
+      "created_at": "2026-12-17T11:20:49+08:00"
     }
   ]
 }
