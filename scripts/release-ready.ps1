@@ -207,7 +207,8 @@ foreach ($r in $gates) {
 
 # 每次发布检查都入库，便于回溯"哪个版本在哪个门禁上退化了"
 # 落盘成果（覆盖率摘要 / p0 报告 / 模型 wire）一并入库，不留只存在于磁盘的证据
-$py = (Get-Command python -ErrorAction SilentlyContinue).Source
+. (Join-Path $PSScriptRoot '_python.ps1')
+$py = Resolve-GpPython -Modules @()
 if ($py -and -not $NoStore) {
   $argv = @("scripts/store_artifacts.py", "--db", "data/gui_probe.db",
             "--stage", "release-ready",

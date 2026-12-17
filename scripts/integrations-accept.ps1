@@ -23,7 +23,8 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$python = "C:\Users\Administrator\AppData\Local\Doubao\User Data\sandbox_runtime\bases\fa694f517e5995233c80a9a8db5212c2\python\python.exe"
+. (Join-Path $PSScriptRoot '_python.ps1')
+$python = Resolve-GpPython
 $exe = "$root\_build\native\debug\build\cli\cli.exe"
 
 # 基线：开跑前就已经在跑的 notepad/mspaint 不是本次的账（用户可能正开着文档）。
@@ -33,8 +34,8 @@ function Get-Ours {
   @(Get-Process $SutNames -ErrorAction SilentlyContinue | Where-Object { $baseline -notcontains $_.Id })
 }
 
-if (-not (Test-Path $python)) {
-  Write-Output "GATE_FAIL integrations: python missing"
+if (-not $python) {
+  Write-Output "GATE_FAIL integrations: python missing（试过：$($GpPythonTried -join '; ')）"
   exit 1
 }
 if (-not (Test-Path $exe)) {

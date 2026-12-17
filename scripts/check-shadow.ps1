@@ -7,14 +7,11 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 
-# 解释器：与环境无关地找同一个 python（本机唯一那个 3.13）
-$py = $env:GP_PYTHON
-if (-not $py -or -not (Test-Path $py)) {
-  $cand = "C:\Users\Administrator\AppData\Local\Doubao\User Data\sandbox_runtime\bases\fa694f517e5995233c80a9a8db5212c2\python\python.exe"
-  if (Test-Path $cand) { $py = $cand }
-}
-if (-not $py -or -not (Test-Path $py)) {
-  Write-Output "SHADOW_FAIL reason=python-missing（设 GP_PYTHON 指向解释器）"
+# 解释器：交给 _python.ps1 统一解析（平台会重建运行时目录，写死路径会整批失效）
+. (Join-Path $PSScriptRoot '_python.ps1')
+$py = Resolve-GpPython
+if (-not $py) {
+  Write-Output "SHADOW_FAIL reason=python-missing（设 GP_PYTHON 指向解释器；试过：$($GpPythonTried -join '; ')）"
   exit 1
 }
 

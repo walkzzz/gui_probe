@@ -405,9 +405,65 @@ def update_defects(cases: list[dict], ledger_path: Path, now: str,
             d["severity"], d["severity_reason"] = sv, swhy
 
     ledger["defects"] = defects
+    _save_ledger(ledger_path, ledger)
+    return ledger
+
+
+def _save_ledger(ledger_path: Path, ledger: dict) -> None:
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
     ledger_path.write_text(json.dumps(ledger, ensure_ascii=False, indent=2), encoding="utf-8")
-    return ledger
+
+
+def reclassify_defects(ledger: dict, now: str) -> list[dict]:
+    """按**当前**判据重判存量缺陷的 kind，只订正归因、不删记录。
+
+    为什么需要它：0.1.53 把"前台被自己人抢"判成了 test-infra，但 `update_defects`
+    只在"这条用例再次失败"时重判 kind。于是账本里那几条假"产品缺陷"会一直挂着——
+    它们不再失败，也就永远不会被重新看一遍。**新判据只对新缺陷生效，等于没生效**：
+    open 数、severity 分布、`top_defects` 全在被旧结论牵着走。
+
+    一条先踩过的坑：第一版只订正"未修"（open/reopened）的记录，理由是"fixed 是历史，
+    改它等于篡改账本"。真账本立刻反驳——那 4 条假缺陷在下一轮全绿时就被标成 fixed 了，
+    于是错归因被永久封存，订正功能等于没用。**归因是解释，不是事实**：
+    "何时失败、失败几次、原话是什么"是事实，一个字都不许动（`kind_rev` 里留着原判与
+    依据，`kinds_seen` 留着它曾被告成的每一种）；"这是谁的责任"是解释，解释错了就该改。
+
+    三条原则，都是为了"不许把订正变成又一次猜"：
+    - 只订正**能定性的**：当前形态落在 `INFRA_BUCKETS` 才动；判不出来就原样留着，
+      宁可继续错也不新增一个猜测。方向只有一个（product/unknown → infra），
+      不会把 infra 翻回 product——那需要人看，脚本没有这个资格。
+    - 人工钉过的（`kind_locked`）不动。脚本猜不过人，也不该越过人。
+    - 每次订正追加 `kind_rev` 条目（时间、从什么改到什么、依据），可复核、可追责。
+    """
+    changes = []
+    for d in (ledger.get("defects") or {}).values():
+        if d.get("kind_locked"):
+            continue
+        old = d.get("kind") or ""
+        sig = d.get("signature") or ""
+        if old == KIND_INFRA or not sig:
+            continue
+        bucket = failure_bucket(sig)
+        if bucket not in INFRA_BUCKETS:
+            continue
+        own = _own_blocker(sig)
+        why = f"形态={bucket}（{BUCKET_OWNER.get(bucket, BUCKET_OWNER[BUCKET_UNKNOWN])}）"
+        if own:
+            why += "，占用者=自进程"
+        d["kind"] = KIND_INFRA
+        d["kind_reason"] = why + f"（{now} 按当前判据重判，原判 {old or 'unclassified'}）"
+        # 旧结论当事实留下：即使老账本没记过 kinds_seen，也要把"它曾被判成 product"补进去。
+        ks = d.setdefault("kinds_seen", [])
+        for k in (old, KIND_INFRA):
+            if k and k not in ks:
+                ks.append(k)
+        d.setdefault("kind_rev", []).append({
+            "at": now, "from": old or "unclassified", "to": KIND_INFRA, "basis": why,
+        })
+        changes.append({"id": d.get("id", "?"), "test": d.get("test", "?"),
+                        "from": old or "unclassified", "to": KIND_INFRA,
+                        "basis": why, "status": d.get("status", "")})
+    return changes
 
 
 def _parse_ts(s: str) -> float | None:
@@ -765,6 +821,11 @@ def main() -> int:
             print(f"ANCHOR_ACK ratio=×{ar} → {ack_path.name}（以后不再重复提示，倍数照打）")
     sev_rules = load_severity_rules(a.target or None)
     ledger = update_defects(cases, Path(a.ledger), now, set(fl["flaky"]), sev_rules)
+    # 判据会改，账本不会自己回头。这里每轮按当前判据重判一遍存量未修缺陷，
+    # 否则"新判据只对新缺陷生效"——旧结论要挂到滚动窗口把它淘汰为止。
+    revs = reclassify_defects(ledger, now)
+    if revs:
+        _save_ledger(Path(a.ledger), ledger)
     open_def = [d for d in ledger["defects"].values() if d["status"] in ("open", "reopened")]
     open_n = len(open_def)
     open_prod = sum(1 for d in open_def if d.get("kind") == KIND_PRODUCT)
@@ -930,6 +991,11 @@ def main() -> int:
     if open_infra:
         print(f"QUALITY_NOTE {open_infra} 条未修缺陷属 test-infra（测试系统自身不稳，"
               f"不算产品缺陷）；new 里 product={new_prod}/{new_n}")
+    if revs:
+        print(f"LEDGER_RECLASSIFIED n={len(revs)}（按当前判据重判存量缺陷的归因，"
+              f"原判定与依据留在 kind_rev 里；失败次数/时间/原话一字未动）")
+        for r in revs:
+            print(f"LEDGER_REV {r['id']} {r['from']}→{r['to']} {r['test']}（{r['basis']}）")
     for d in top_defects:
         if (d.get("severity") or SEV_UNRATED) == SEV_UNRATED:
             continue

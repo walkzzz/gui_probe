@@ -45,7 +45,9 @@ $doc = [ordered]@{
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
 $doc | ConvertTo-Json -Depth 6 | Set-Content $path -Encoding utf8
 
-$python = "C:\Users\Administrator\AppData\Local\Doubao\User Data\sandbox_runtime\bases\fa694f517e5995233c80a9a8db5212c2\python\python.exe"
+. (Join-Path $PSScriptRoot '_python.ps1')
+$python = Resolve-GpPython
+if (-not $python) { Write-Output "TARGET_FAIL $Name 找不到解释器（试过：$($GpPythonTried -join '; ')）"; exit 1 }
 $env:PYTHONPATH = "$root\integrations"
 & $python -c "from gpkit.target import load_target; t=load_target('$Name'); print('TARGET_OK name=%s exe=%s depth=%d identity=%r' % (t.name, t.exe_name, t.depth, t.identity))"
 if ($LASTEXITCODE -ne 0) { Write-Output "TARGET_FAIL $Name 档案读不回来"; exit 1 }

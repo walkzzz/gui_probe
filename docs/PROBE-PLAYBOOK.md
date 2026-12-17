@@ -10,8 +10,9 @@
 
 `GUI_PROBE_ROOT` 优先，否则默认 `C:\forGUI\gui-probe`；用 `git -C <root> rev-parse --show-toplevel` 确认。
 
-- Python：`C:\Users\Administrator\AppData\Local\Doubao\User Data\sandbox_runtime\bases\fa694f517e5995233c80a9a8db5212c2\python\python.exe`
-  —— 本机唯一装了 pytest/robot/pyautogui/Pillow 的那份。换机必须重新确认是哪个，别把依赖装到第二个解释器上。
+- Python：**不再写死路径**，一律 `scripts\_python.ps1` 的 `Resolve-GpPython`（`GP_PYTHON` → PATH → `sandbox_runtime\bases\*` 倒序兜底，判据是真能 import 依赖）。
+  `sandbox_runtime\bases\<hash>` 的 hash 是平台自己的目录名，重建运行时就会换——写死过一次，六条脚本同时报 `python-missing`。
+  新运行时可能是裸的，缺包按报错里的 `tried=…` 补（`pytest / pytest-timeout / pytest-html / pytest-json-report / pytest-rerunfailures / pytest-mock / numpy / pillow`）。
 - 构建：`scripts\moon-build.ps1`（Rust 2–3s + moon 编译 + 拷 `uia_bridge.dll`）。**改过 Rust 就必须重建**，否则跑的是旧 DLL，改了像没改。
 - 动手前先读两份：`docs/TARGETS.md`（档案每个字段的作用与默认）、`docs/INPUT-BACKENDS.md`（UIA / WebView2 / 坐标点击各自的边界）。
 
@@ -99,6 +100,8 @@ $null = Clear-NotepadState         # 清"会带回下一轮"的会话状态（�
 | 整轮采集跑完却一行资产都没有 | 某个入口 `click_at` 定位不到抛了异常，`index.json` 没来得及写 | 单入口失败要降级成 `unopened`，不能让 20 分钟的结果陪葬 |
 | 几条用例报"抬不起前台（…占着），拒绝盲点" | 有人在跑套件的同时在这台机器上敲命令/开窗口，把前台抢走了 | 消息里 `own=1` 是本进程自己的控制台（工具会让开）；`own=0` 或老消息看占用窗口标题。这类红归 `test-infra`，别记进产品缺陷；重跑一遍不碰机器就该全绿 |
 | `quality.py` 抛 `'tuple' object has no attribute 'get'`（0.1.53 已修） | 报告里 `top` 一个名字两处用，f 一旦 ready 且非零就互相覆盖 | 已拆成 `top_defects`/`fb_top`；`test_quality_report.py` 负向验过。若重现，先看是不是有人又把名字合回去了 |
+| 账本里明明是环境问题却记成产品缺陷，改完判据也不变 | `update_defects` 只在同一条用例再失败时重判 kind，那些不再失败的记录永远轮不到 | 看有没有 `LEDGER_REV D-0xx product→test-infra`；没有就说明重判没跑到（`kind_locked` 或原话里没有形态证据）。`fixed` 的也会被订正——归因是解释，不是事实 |
+| 整条流水线突然 `ADMIT_FAIL reason=python-missing`（YAML 代码没动） | 平台重建了运行时，`sandbox_runtime\bases\<hash>` 换了名字 | 看报错里的 `tried=…`；设 `GP_PYTHON` 或让 `scripts\_python.ps1` 兜底扫描。脚本里不许写死运行时路径 |
 | 模态对话框那个入口"点了没反应" | 打开时主树被裁（155→71），要求"节点数增加"的判据把它判成没开 | 判据用"节点数变了"（`!=`），不用"变多" |
 | 某入口被判"不在树里" | 其实是判据先否了它，后续才对不上 | 不带流程单点一次做对照，再决定写不写"产品限制" |
 | 页数齐、签名齐、`partial=false` | 5 个结构相同的下拉共用一个签名，实际只分得清 6 种 | 看 `uniq` 与 `coverage` 的比值；子页用**增量签名**（相对父页新增了什么），别用整树签名 |

@@ -9,6 +9,31 @@
 - 同一版本号只对应一个提交；不改历史条目，新增就加新条目。
 - 不预支大版本号：没有真实的破坏性变更就不写 `0.2.0`。
 
+## [0.1.54] - 2026-12-17
+
+P46：归因错了，账本不会自己回头——新判据只对新缺陷生效，等于没生效。
+
+0.1.53 把"前台被自己人抢"判成 `test-infra` 之后，回头看真账本：`D-018/D-021/D-022/D-023` 四条仍写着 `kind=product`。原因是 `update_defects` 只在**同一条用例再次失败**时重判 kind——它们不再失败，也就永远不会被重新看一遍。open 数、severity 分布、`top_defects` 全在被旧结论牵着走，要挂到滚动窗口把它们淘汰为止（f 的窗口 5 轮）。
+
+- `tools/quality.py` 新增 `reclassify_defects(ledger, now)`：每轮按**当前**判据重判存量缺陷的 kind，追加 `kind_rev`（时间 / 原判 / 依据），`kinds_seen` 里保留它曾被告成的每一种。输出 `LEDGER_RECLASSIFIED n=` 与逐条 `LEDGER_REV D-021 product→test-infra（形态=front_self，占用者=自进程）`。
+- 真账本实测：`n=4` —— `D-018` 归 `no_front`、`D-021/022/023` 归 `front_self` 且指出占用者是自己人；`D-024`（`why=click_no_layer`）**原样留在产品侧**，这正是 0.1.53 定的边界：点空了可能是真点错地方，不许靠归类洗掉。再跑一次无输出（幂等）。
+
+**第一版写错了一次，被真账本当场驳回**：初版只订正"未修"（open/reopened）的记录，理由是"`fixed` 是历史，改它等于篡改账本"。可那 4 条假缺陷在下一轮全绿时就已经被标成 `fixed` 了——按这个规则，错归因会被永久封存，功能等于没用。
+
+改对之后的分界是：**归因是解释，不是事实**。"何时失败、失败几次、原话是什么、现在什么状态"是事实，一个字不动；"这是谁的责任"是解释，解释错了就该改，但要把原判和依据一起留下。所以 `kind_rev` 是追加而不是覆盖，`kinds_seen` 里那条 `product` 也不删。
+
+三条边界（都是为了"不许把订正变成又一次猜"）：只订正**能定性的**（形态落在 `INFRA_BUCKETS` 才动，判不出来宁可继续错）；方向只有一个（product/unknown → infra，绝不把 infra 翻回 product——那需要人看）；`kind_locked` 不动（脚本猜不过人，也不该越过人）。
+
+**同版：解释器的地址不是身份。** 这一版开工时整条流水线突然一起 `ADMIT_FAIL reason=python-missing`，而代码一行没动——`sandbox_runtime\bases\<hash>\python\python.exe` 这个绝对路径被写死在 6 个脚本里，平台重建运行时目录名就换了。仪器换了插头，尺子就读不出数。
+
+- 新增 `scripts/_python.ps1`：`GP_PYTHON`（人指定的）→ PATH 上的 `python` → `bases\*` 倒序兜底；判据不是"文件存在"，而是**真能 import 需要的模块**（装不上依赖的解释器和没有解释器等价，只是失败得更晚）。
+- `test-product / test-gui / check-shadow / preflight / new-target / integrations-accept / release-ready / store-artifacts` 全部改走它；失败时把每个候选与原因打出来（`tried=…`），别让人猜。
+- 契约测试 3 条（`test_python_resolution.py`）：脚本里不许出现写死的运行时路径、解析器必须按"能 import"判、关键脚本必须走统一解析。
+
+实测：`112 passed`（104 + 8 重判 + 3 解析）。
+
+诚实边界：`LEDGER_REV` 只能订正"原话里还留着形态证据"的记录。更早的账本只有归一化后的 `signature`，若当时截断到 200 字符之外的部分正好含 `own=`，就判不出来——这类会原样留着，不会被动。
+
 ## [0.1.53] - 2026-12-14
 
 P45：红灯归因错了——前台被我自己的终端抢走，被记成产品缺陷。

@@ -45,8 +45,16 @@ $sys32 = ($env:PATH -split ";" | Where-Object { $_ -match "System32\\?$" })
 if ($sys32) { Ok "path System32" "在 PATH 里" }
 else { Warn "path System32" "不在 PATH 里：cmd / taskkill / where 会报「不是命令」" }
 
+# 解释器：平时靠 $env:PYTHON / PATH，两者都不可用时按 _python.ps1 的兜底找。
+# 0.1.54 之前这里只试 PATH，平台重建运行时（目录名变了）就会整批"找不到解释器"。
 $py = $env:PYTHON
 if (-not $py) { $py = (Get-Command python -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
+$pyTried = @()
+if (-not $py -or -not (Test-Path -LiteralPath $py)) {
+  . (Join-Path $PSScriptRoot '_python.ps1')
+  $py = Resolve-GpPython -Modules @('pytest', 'pytest_html')
+  $pyTried = $GpPythonTried
+}
 if ($py -and (Test-Path -LiteralPath $py)) {
   $v = (& $py --version 2>&1 | Out-String).Trim()
   if ($LASTEXITCODE -eq 0) {
@@ -58,7 +66,7 @@ if ($py -and (Test-Path -LiteralPath $py)) {
     Fail "python" "跑不起来：$v"
   }
 } else {
-  Fail "python" "找不到解释器（设 `$env:PYTHON` 指到 python.exe）"
+  Fail "python" "找不到解释器（设 `$env:PYTHON` 或 GP_PYTHON；试过：$($pyTried -join '; ')）"
 }
 
 foreach ($t in @("node", "npm", "git", "moon", "cargo")) {

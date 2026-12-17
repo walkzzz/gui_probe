@@ -17,8 +17,9 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 if (-not $Python) {
-  $Python = (Get-Command python -ErrorAction SilentlyContinue).Source
-  if (-not $Python) { throw "找不到 python，无法入库" }
+  . (Join-Path $PSScriptRoot '_python.ps1')
+  $Python = Resolve-GpPython -Modules @()
+  if (-not $Python) { throw "找不到 python，无法入库（试过：$($GpPythonTried -join '; ')）" }
 }
 
 if ($Artifact.Count -eq 0) {

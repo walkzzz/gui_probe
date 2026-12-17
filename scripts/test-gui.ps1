@@ -10,15 +10,19 @@ param(
   [switch]$Plumbing,
   [int]$Rerun = 0,
   [switch]$Parallel,
-  [string]$Python = "C:\Users\Administrator\AppData\Local\Doubao\User Data\sandbox_runtime\bases\fa694f517e5995233c80a9a8db5212c2\python\python.exe"
+  [string]$Python = ""
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-if (-not (Test-Path $Python)) {
-  Write-Output "TEST_FAIL python missing: $Python"
+if (-not $Python) {
+  . (Join-Path $PSScriptRoot '_python.ps1')
+  $Python = Resolve-GpPython -Modules @('pytest', 'pytest_timeout', 'pytest_html')
+}
+if (-not $Python -or -not (Test-Path -LiteralPath $Python)) {
+  Write-Output "TEST_FAIL python missing: $Python（试过：$($GpPythonTried -join '; ')）"
   exit 1
 }
 

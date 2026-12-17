@@ -49,8 +49,13 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 # 只影响错误消息的可读性，不影响 PAGES_OK / passed 这些 ASCII 正则的判定。
 $env:PYTHONIOENCODING = "utf-8"
 
-$python = "C:\Users\Administrator\AppData\Local\Doubao\User Data\sandbox_runtime\bases\fa694f517e5995233c80a9a8db5212c2\python\python.exe"
-if (-not (Test-Path $python)) { Write-Output "ADMIT_FAIL target=$Target reason=python-missing"; exit 3 }
+# 解释器：统一解析（平台会重建 sandbox_runtime 目录，写死路径会让整条流水线同时失效）
+. (Join-Path $PSScriptRoot '_python.ps1')
+$python = Resolve-GpPython
+if (-not $python) {
+  Write-Output "ADMIT_FAIL target=$Target reason=python-missing tried=$($GpPythonTried -join '; ')"
+  exit 3
+}
 
 if ($List) {
   Get-ChildItem "$root\targets\*.json" | ForEach-Object { $_.BaseName }
